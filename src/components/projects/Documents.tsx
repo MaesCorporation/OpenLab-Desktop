@@ -158,7 +158,7 @@ export const Documents: React.FC<{ project: Project; onRefresh: (projects: Proje
     }
   };
 
-  // The files themselves: those added here, and those that the chats, agents and studies of the project made.
+  // The files themselves: those added here, and those that the chats and agents of the project made.
   const [files, setFiles] = useState<LibraryFile[]>([]);
   const [showing, setShowing] = useState<LibraryFile | null>(null);
   useEffect(() => {
@@ -257,8 +257,8 @@ export const Documents: React.FC<{ project: Project; onRefresh: (projects: Proje
         <>
           <p className="text-[13px] text-[var(--text-secondary)]">
             {tx(
-              'Un document coché est lu par les discussions, les agents et les études du projet. Avec un modèle en ligne, ses extraits partent chez le fournisseur. Décoché, il ne sort pas d’ici.',
-              'A ticked document is read by the chats, agents and studies of the project. With an online model, its extracts go to the provider. Unticked, it does not leave this place.'
+              'Un document coché est lu par les discussions et les agents du projet. Avec un modèle en ligne, ses extraits partent chez le fournisseur. Décoché, il ne sort pas d’ici.',
+              'A ticked document is read by the chats and agents of the project. With an online model, its extracts go to the provider. Unticked, it does not leave this place.'
             )}
           </p>
           <ul data-testid="project-documents">

@@ -131,7 +131,7 @@ export const SkillsTab: React.FC<Props> = ({ skills, agents, onUpdate }) => {
         <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Installés', 'Installed')}</h2>
         {installed.length === 0 ? (
           <EmptyState icon={<Sparkles className="w-7 h-7" />} title={tx('Aucun skill installé', 'No skill installed')}>
-            {tx('Un skill apprend un savoir-faire à un agent. Ceux de ClawHub et de GitHub s’installent ici, après que vous les avez lus.', 'A skill teaches an agent how to do something. Those of ClawHub and GitHub are installed here, after you have read them.')}
+            {tx('Un skill apprend un savoir-faire à un agent. Ceux de ClawHub, de GitHub et de Hugging Face s’installent ici, après que vous les avez lus.', 'A skill teaches an agent how to do something. Those of ClawHub, GitHub and Hugging Face are installed here, after you have read them.')}
           </EmptyState>
         ) : (
           installed.map((s) => (

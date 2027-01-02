@@ -1,6 +1,7 @@
 // A model that goes round in circles is stopped by the backend, and told why.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { guardCall, queryKey, searchOutcome } from '../../server/ai/toolguard.mjs';
+import { FREE_SEARCHES, guardCall, queryKey, searchOutcome } from '../../server/ai/toolguard.mjs';
+import { describeAction } from '../../src/lib/actions.ts';
 import { nothingSaid, notDone, searchReport } from '../../server/connectors/report.mjs';
 import { webSearch } from '../../server/connectors/websearch.mjs';
 import { fakeModel, startWithModel, systemOf, toolCall, toolsOf } from '../proactive/helpers.mjs';
@@ -27,6 +28,17 @@ describe('two queries that ask the same thing', () => {
 });
 
 describe('the rules', () => {
+  it('a command run again with nothing changed in between: three times for one output, four whatever it says', () => {
+    const ran = (output, command = 'make') => ({ name: 'code_shell', args: { command }, output, isError: false });
+    const edit = { name: 'code_edit_file', args: { path: 'a' }, output: 'ok' };
+    const again = (executed) => guardCall({ name: 'code_shell', args: { command: 'make' }, executed })?.kind;
+    expect(again([ran('a'), ran('a')])).toBeUndefined();
+    expect(again([ran('a'), ran('a'), ran('a')])).toBe('duplicate');
+    expect(again([ran('see 1.log'), ran('see 2.log'), ran('see 3.log')])).toBeUndefined();
+    expect(again([ran('see 1.log'), ran('see 2.log'), ran('see 3.log'), ran('see 4.log')])).toBe('duplicate');
+    expect(again([ran('a'), ran('a'), ran('a'), edit])).toBeUndefined();
+    expect(again([ran('a'), ran('a'), ran('b', 'cat x.log | sh'), ran('a')])).toBeUndefined();
+  });
   it('a call refused twice for the same thing is not made a third time; another one, or a server’s, is', () => {
     const open = (url, isError = true, name = 'browser_open') => ({ name, args: { url }, output: '{"error":"refused"}', isError });
     const next = (url, executed, name = 'browser_open') => guardCall({ name, args: { url }, executed });
@@ -51,6 +63,26 @@ describe('the rules', () => {
     expect(g.kind).toBe('stopped');
     expect(g.output.message).toMatch(/DuckDuckGo.*N’invente rien/s);
     expect(ask('autre sujet', [empty('un essai'), found('deuxième essai')])).toBeNull();
+  });
+  it('what the model is told to do is never shown to the person', async () => {
+    const orders = /Sers-t’en|Fais autrement|invente|make anything up|Invent|Réponds|Dis à|Ne lance plus|Tu peux|conclus|reformule/;
+    const stopped = ask('troisième essai', [empty('un essai'), empty('deuxième essai')]).output;
+    const same = ask('chips paprika', [found('chips paprika')]).output;
+    const limit = ask('autre', [found('a'), found('b')], 2).output;
+    const reading = { name: 'code_read_file', args: { path: 'a' }, output: 'x' };
+    const read = guardCall({ name: 'code_read_file', args: { path: 'a' }, executed: [reading, reading] }).output;
+    const failed = { name: 'code_shell', args: { command: 'x' }, output: '{}', isError: true };
+    const again = guardCall({ name: 'code_shell', args: { command: 'x' }, executed: [failed, failed] }).output;
+    for (const out of [stopped, same, limit, read, again]) {
+      expect(out.message).toMatch(orders);
+      expect(out.said).toBeTruthy();
+      const line = describeAction({ name: 'connector_web_search', args: { query: 'q' }, output: JSON.stringify(out), guard: 'stopped' });
+      expect(line.notes.join(' ')).toContain(out.said);
+      expect(line.notes.join(' ')).not.toMatch(orders);
+    }
+    // Under the answer too.
+    const r = searchReport([search('q', { status: 'error', code: 'network', engine: 'duckduckgo', said: 'DuckDuckGo est injoignable.', message: 'DuckDuckGo est injoignable. Tu peux réessayer une fois. N’invente rien.' })]);
+    expect(r).toMatchObject({ status: 'failed', message: 'DuckDuckGo est injoignable.' });
   });
   it('never tries again a key that was refused, but allows another try after a failure of the network', () => {
     const bad = (code) => search('q1', { status: 'error', code, engine: 'tavily', message: 'non' });
@@ -170,7 +202,7 @@ describe('in a real answer', () => {
     expect(m.meta.search).toMatchObject({ status: 'empty', engine: 'duckduckgo', searches: 2, sources: [] });
     expect(lastTool(model.seen[1])).toMatch(/no_results/);
     expect(lastTool(model.seen[1])).not.toMatch(/"results": \[\]/);
-    expect(systemOf(model.seen.at(-1))).toMatch(/Fin des outils/);
+    expect(model.seen.at(-1).messages.at(-1).content).toMatch(/Fin des outils/);
   });
 
   it('criterion c: a small model repeats the same query eight times: sent once, written down, and the answer ends', async () => {
@@ -255,5 +287,16 @@ describe('what did not happen is said by OpenLab, whatever the model says', () =
     expect(notDone([pay(12.5, false)])).toBe('');
     expect(notDone([pay(90, true), pay(90, false)])).toBe('');
     expect(notDone([{ name: 'browser_open', isError: true, args: { url: 'http://a.fr' }, output: '' }])).toBe('');
+  });
+});
+
+describe('a large model', () => {
+  const empty = (query) => ({ name: 'connector_web_search', args: { query }, output: '{"status":"no_results","results":[]}' });
+  const found = (query) => ({ name: 'connector_web_search', args: { query }, output: '{"status":"ok","results":[{"url":"https://a.fr"}]}' });
+  const words = Array.from({ length: 30 }, (_, i) => `sujet${i} detail${i}`);
+  it('searches as much as it needs; a small one is stopped in a dead end', () => {
+    expect(ask('encore autre chose', words.map(found), FREE_SEARCHES)).toBe(null);
+    expect(ask('encore autre chose', words.map(empty), FREE_SEARCHES)).toBe(null);
+    expect(ask('encore autre chose', words.slice(0, 2).map(empty))?.kind).toBe('stopped');
   });
 });

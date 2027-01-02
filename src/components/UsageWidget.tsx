@@ -3,17 +3,17 @@ import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import type { UsageStats } from '../types';
 import { appStore, useAppStore } from '../store/appStore';
 import { api } from '../services/api';
-import { formatMoney, formatTokens } from '../lib/format';
+import { allTokens, formatMoney, formatTokens, rowCost, tokensByRoute } from '../lib/format';
 
 import { tx, txMap } from '../i18n';
 const PERIOD_LABEL = txMap({ day: ['Jour', 'Day'], '7d': ['7 j', '7 d'], '30d': ['30 j', '30 d'], month: ['Mois', 'Month'], all: ['Tout', 'All'] });
 const PERIODS: Array<{ id: UsageStats['period'] }> = [{ id: 'day' }, { id: '7d' }, { id: '30d' }, { id: 'month' }, { id: 'all' }];
 
-/** 14-day sparkline of tokens (local + API). */
+/** 14-day sparkline of tokens, wherever they were used. */
 const Sparkline: React.FC<{ days: UsageStats['byDay'] }> = ({ days }) => {
   const w = 84;
   const h = 18;
-  const vals = days.map((d) => d.local_tokens + d.api_tokens);
+  const vals = days.map(allTokens);
   const max = Math.max(1, ...vals);
   const pts = vals.map((v, i) => `${(i / Math.max(1, vals.length - 1)) * w},${h - (v / max) * (h - 2) - 1}`).join(' ');
   return (
@@ -64,9 +64,9 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
   if (!display.showWidget || !usage) return null;
   const t = usage.today;
   const m = usage.month;
-  const est = t.estimated > 0 || m.estimated > 0;
-  const tokensToday = t.local_tokens + t.api_tokens;
-  const localShare = tokensToday ? t.local_tokens / tokensToday : 0;
+  const tokensToday = allTokens(t);
+  /** Some answers have no known price: the sum says that it is not whole. */
+  const cost = (u: typeof t) => (u.unknown_cost && !u.cost_usd ? tx('prix inconnu', 'unknown price') : `${formatMoney(u.cost_usd, display, { estimated: u.estimated > 0 })}${u.unknown_cost ? ' +' : ''}`);
 
   return (
     <div ref={ref} className="relative px-2.5" data-ol-slot="sidebar.footer.usage">
@@ -80,16 +80,16 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
         >
           <span className="flex items-center justify-between gap-2">
             <span className="truncate">
-              {tx('Aujourd’hui', 'Today')} <span className="text-[var(--text-primary)]">{formatMoney(t.cost_usd, display, { estimated: est })}</span>
+              {tx('Aujourd’hui', 'Today')} <span className="text-[var(--text-primary)]">{cost(t)}</span>
             </span>
             <span className="truncate">
-              {tx('Mois', 'Month')} <span className="text-[var(--text-primary)]">{formatMoney(m.cost_usd, display, { estimated: est })}</span>
+              {tx('Mois', 'Month')} <span className="text-[var(--text-primary)]">{cost(m)}</span>
             </span>
           </span>
           {!display.widgetCollapsed && (
             <span
               className="mt-0.5 flex items-center justify-between gap-2 text-[var(--text-muted)]"
-              title={`Local ${Math.round(localShare * 100)} % · API ${tokensToday ? Math.round((1 - localShare) * 100) : 0} %`}
+              title={tokensByRoute(t)}
             >
               <span className="truncate">{tx(`${formatTokens(tokensToday)} tokens aujourd’hui`, `${formatTokens(tokensToday)} tokens today`)}</span>
               <Sparkline days={usage.byDay} />
@@ -140,9 +140,9 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
                 </div>
                 <div className="p-2 rounded-lg bg-[var(--bg-surface)]">
                   <div className="text-[var(--text-muted)]">Tokens</div>
-                  <div className="text-sm text-[var(--text-primary)]">{formatTokens(detail.summary.local_tokens + detail.summary.api_tokens)}</div>
+                  <div className="text-sm text-[var(--text-primary)]">{formatTokens(allTokens(detail.summary))}</div>
                   <div className="text-[var(--text-muted)]">
-                    local {formatTokens(detail.summary.local_tokens)} · API {formatTokens(detail.summary.api_tokens)}
+                    {tokensByRoute(detail.summary)}
                   </div>
                 </div>
               </div>
@@ -171,7 +171,7 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
                 </thead>
                 <tbody>
                   {(tab === 'model' ? detail.byModel : detail.byProvider).map((r) => (
-                    <tr key={`${r.provider}:${r.model || ''}`} className="border-t border-[var(--border-subtle)]">
+                    <tr key={`${r.provider}:${r.model || ''}:${r.route}`} className="border-t border-[var(--border-subtle)]">
                       <td className="py-1 pr-1 max-w-[120px] truncate" title={r.model ? `${r.provider} · ${r.model}` : r.provider}>
                         {r.model || r.provider}
                       </td>
@@ -179,7 +179,7 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
                       <td className="text-right">{formatTokens(r.tokens_out)}</td>
                       <td className="text-right">{formatTokens(r.tokens_cache_read + r.tokens_cache_write)}</td>
                       <td className="text-right">
-                        {r.is_local ? 'local' : r.unknown_cost === r.requests ? '?' : formatMoney(r.cost_usd, display, { estimated: r.estimated > 0 })}
+                        {rowCost(r, display)}
                       </td>
                     </tr>
                   ))}

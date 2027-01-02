@@ -69,7 +69,7 @@ describe('context of a scheduled task', () => {
   });
 
   it('says which tools are missing, and refuses one that was not offered', async () => {
-    const { api, model } = await start((_r, n) => (n === 1 ? toolCall('code_propose_edit', { relativePath: 'x', newContent: 'y' }) : 'done'));
+    const { api, model } = await start((_r, n) => (n === 1 ? toolCall('code_write_file', { path: 'x', content: 'y' }) : 'done'));
     await api('POST', '/api/mcp', { name: 'absent', command: 'openlab-no-such-program', enabled: true, auto_start: true });
     const { tasks } = await api('POST', '/api/tasks', task());
     await run(api, tasks[0].id);
@@ -131,6 +131,25 @@ describe('MCP servers', () => {
     await expect(m.callTool('mcp__demo__die', {})).rejects.toThrow(/code 3/);
     await until(() => m.listServers()[0].status === 'running', 'restart');
     expect(JSON.stringify(await m.callTool('mcp__demo__echo', {}))).toContain('pong');
+  });
+
+  it('a long work is not taken for a dead server, and Stop ends the wait at once', async () => {
+    const { m } = manager({ pingEveryMs: 20 });
+    const { id } = m.saveServer(server());
+    m.setBox(id, { outside: true });
+    await m.startServer(id);
+    const rt = m.processes.get(id);
+    let pings = 0;
+    const rpc = m._rpc.bind(m);
+    m._rpc = (r, method, ...rest) => (method === 'ping' && pings++, rpc(r, method, ...rest));
+    const stop = new AbortController();
+    const work = m.callTool('mcp__demo__slow', {}, undefined, { signal: stop.signal });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(pings).toBe(0);
+    stop.abort();
+    await expect(work).rejects.toThrow();
+    await until(() => pings > 0, 'pings again');
+    expect(rt.status).toBe('running');
   });
 
   it('an HTTP server that never answers does not hang the caller', async () => {

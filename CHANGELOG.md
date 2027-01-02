@@ -3,6 +3,106 @@
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] — private draft, not published
+
+### Added
+- **Hugging Face for your agents**: one click adds Discover (finds skills and MCP servers) and Banyan (finds public figures)
+  to OpenLab, and gives them to an agent. No account, no key. The agent proposes, you install. When Discover is down, ClawHub
+  and the official MCP registry answer in its place, and it is said. Both catalogues of Plug-ins can search it too.
+  A Space of Hugging Face can be read as a skill: one file, the usual preview, your consent. Likes and dates are shown.
+- **Code is a whole session**: its own folder, exact edits, search, a terminal, tests, a live preview, what changed since the
+  start with a way back, local Git. Five starts: application, web site, design, slides, report.
+- **GitHub in Code**: clone, branch, commit, push, draft pull request; the model reads the checks, their logs and the
+  reviews. Commits are looked at for keys before they leave. Merging takes two clicks of yours, and no model can do it.
+- **Subscriptions**: ChatGPT (Codex), Gemini (Antigravity) and Claude (your own Claude Code) in your conversations, through
+  their official program and the Agent Client Protocol. No key is given to them, and no paid API ever takes their place.
+- **Verified answer** in Chat: OpenLab searches, reads and checks; a sentence is said to be verified only when its passage
+  is found in its source. The model never writes an address.
+- **One harness, two ways of working**: one command at a time for small or unknown models, all the tools for large ones.
+- Model, thinking level, mode, folder and limits belong to one conversation. Venice AI, with its own levels and prices.
+- What a session of code gives is judged by the code: tests, files opened again, links, the same figure in two files.
+
+- **A message while the model works**: written and sent as usual. The model reads it between two of its steps, with any
+  provider and with Claude; one that only talks is asked as soon as it has finished. What waits is shown, and can be taken back.
+
+### Changed
+- **Auto asks nothing, and refuses little**, the same for every model: with a subscription, the web, the other files of the
+  computer, its own captures and the plug-ins are free, with or without a folder. What stays refused: passwords and keys,
+  erasing or stopping the computer, a file sent to a site, a program run unseen, a payment without a cap. The reason is
+  always shown, and told to the model. Harmless commands are no longer taken for a file being sent.
+- **A large model is not held back**: no number of steps, searches or actions in the browser any more, and no time limit on a
+  plug-in, a skill, a command or a program it asks more time for. What ends a work is its end, Stop or your own limits.
+  After five minutes, a line says which tool is working and whether it still answers; one click goes on without that one.
+  The computer does not fall asleep while a model works. It chooses its technique (libraries, 3D, server). DeepSeek no longer stops an
+  answer at 8K tokens. Small models keep their guide rails.
+- A web page is read as text, and whole, in several times; 100 files kept for each answer instead of 20.
+- **The tools of OpenLab with a subscription**: your plug-ins, skills, browser, sandbox and memory are given to Claude Code and
+  Codex too, from this computer only. Your keys stay in OpenLab, and the rules are the same as for any other model.
+- **Joined files with a subscription**: pictures are seen, and any file can be opened by its own tools.
+- **What is made with a screen is designed**: a direction of its own for each subject, and a look at the result on a wide and
+  a narrow screen. The browser of OpenLab opens the application that the conversation itself started.
+- With a subscription, the sites of a search are shown, its tests count as a check, and nothing it read is said to be made up.
+- **Chat and Code are two places**: each has its home and its own list, and finds again what was open in it. The sessions of
+  Code are put together by folder, and a new one starts from it. Projects and the Library stay in both.
+- **Library**: an application or a site made in a folder of the computer is found again there, under the name of its page,
+  and opens alone, without its folder nor its session. What is written in it is found again after OpenLab was closed.
+- **Advanced settings of an agent**: each part folds and unfolds under its title again, and one button does it for all.
+- **Claude Pro / Max**: on Windows, Claude Code installed by npm or WinGet is found. The button says what is missing: not
+  found, too old, does not start, or not signed in, with the command to copy.
+- **Remote MCP servers**: the session and the version of the protocol are kept, an answer sent as events is read whole, a
+  forgotten session starts again by itself. What a server sends twice is read, and paid, once. In local-only mode, the
+  catalogues of Plug-ins no longer go online.
+- **Small models write less in Code**: they change a passage instead of writing the file again, explain an action in one
+  short sentence, check once, and stop on their last words.
+  The same small test with one value after another is run twice, then asked for all at once. Hidden folders are not announced
+  to them, and encoded text is no longer sent whole. A change whose passage is not found shows the closest lines of the file.
+  A passage from before their own last change, or copied without some of its lines, is understood when only one meaning is
+  possible. The same command again and again is not run any more, and the model is sent back to its task, without the copies that made it repeat itself.
+  So is one that rewrites its own trial program and leaves the task aside. OpenLab never gives up by itself: where it would
+  have, the model starts again on the same folder, with what was changed, read and failed. Only your limits and Stop end it.
+  A conversation longer than the model can hold goes on without its old outputs, instead of stopping on an error.
+  A call written as JSON where a command should be is the call it says, whatever its words. When a model keeps giving
+  several blocks, its command and then a result it imagines, the command is run and the real result is told.
+  A model that never stops calling tools is asked for its words, without any: at once for a question, once the change is
+  made for a work, which goes on if it says that something is missing. Llama 3.2 3B went from twenty minutes without an
+  answer to one. On your computer, a model that writes on after its command, the result it imagines then your next words, is
+  stopped there. Lines to add with nothing to replace go to the end of the file, as in Aider, unless they are there already.
+  A command that would erase one of your files to write something else in it is held back, and the model is told how to
+  add to it. So is one that deletes a file nobody asked to delete. Given again, the same command is run.
+  A last change that was refused is told to the model, then to you. In Chat, a model that fails to call a tool three times
+  answers without them, instead of showing the error of its server.
+  A page that asks for a file that is not there is not finished: the model is told once, before its last word.
+- **A slow model on your computer is never dropped**: Node gave up after five minutes without a word from it. Stop still does.
+  In the middle of a work, its server may break down or start again: the work waits for it and goes on.
+- Auto asks nothing in your conversations: what must not happen (keys read or sent, the disk erased, a payment without a
+  cap, a merge) is refused by the code. Honest limit: without a cage of the system, a program can go around rules on commands.
+- The preview of Code shows in the installed app: the rule that keeps an artifact from leaving for a site also stopped it.
+  Its « open in the browser » button works too.
+- What was said to a model is sent again to the last byte, so that providers charge its beginning less.
+
+### Removed
+- Studies (« Études »), measured studies, the judge, the debate and the recipes. Nothing is erased: each old study without a
+  report gets a page in the Library.
+
+### Fixed
+- **An edit writes only what changes.** A file in an old format (Windows-1252) lost its accents, one with two kinds of line
+  endings was rewritten whole, two lines could be stuck together, a key hidden from the model could be replaced by dots.
+- **A question changes nothing** (Careful mode): a small model asked what a variable is went on to rewrite a file.
+- **A file of code left with a syntax error** is sent back to the model before it ends (Python, JavaScript, JSON), then said to you if it remains.
+- **"It is done", and no file has changed**: a small model is asked once more, then you are told, whatever it says.
+- Models that take no tool, or want each side to speak in turn (Gemma 3, Phi-4 mini): their way of writing a command is understood.
+- A text longer than the model can read is said in plain words, with the figures, instead of the raw answer of its server.
+- **A greeting or a question in Code** gets its answer at once from a small model, instead of five requests and an error.
+- A search the model wrote badly could freeze all of OpenLab. Without ripgrep, a search in one file never found anything.
+- **Keys at any depth of the folder are hidden from the model**: beyond four folders, a `.env` was shown whole.
+- An action that is refused is always said, a wrong address or key first of all; a conversation deleted elsewhere no longer opens an empty screen.
+- Accents in what programs print: a letter cut in two, the terminal of a French Windows, files read by the old PowerShell.
+- A conversation is found by its name too, accents or not: once renamed, the search did not see it.
+- A change that changes nothing is no longer said to be done.
+- A local model that writes the same lines without end is stopped at once and told so. A call cut in its middle is no longer
+  sent back broken, which ended the whole work with an error on llama.cpp.
+- Library: no more blank card, long names cut, the delete question readable in a narrow window.
+
 ## [1.3.0] — 2026-12-23
 
 The database is updated at the first start, after a copy (`pre-v32`). An older OpenLab cannot open it afterwards.

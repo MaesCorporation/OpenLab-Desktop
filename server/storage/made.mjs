@@ -7,7 +7,7 @@ import { figuresOf } from '../files/total.mjs';
 import { hollow } from '../files/write.mjs';
 import { tr } from '../i18n.mjs';
 
-const MAX_FILES = 20;
+const MAX_FILES = 100;
 const MAX_BYTES = 100 * 1024 * 1024;
 const PICTURES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg' };
 const shown = ({ id, name, size, version, thin }) => ({ id, name, size, version, ...(thin ? { thin } : {}) });

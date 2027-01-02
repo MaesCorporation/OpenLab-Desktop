@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { AppSettings, UsageStats } from '../types';
 import { api } from '../services/api';
 import { useAppStore } from '../store/appStore';
-import { formatMoney, formatPerM, formatTokens, PRICE_SOURCE_LABEL } from '../lib/format';
+import { formatMoney, formatPerM, formatTokens, PRICE_SOURCE_LABEL, rowCost } from '../lib/format';
 
 import { tx, txMap } from '../i18n';
 type PriceDraft = { in: string; out: string; cacheRead: string };
@@ -78,6 +78,7 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
                 [tx('Coût', 'Cost'), formatMoney(stats.summary.cost_usd, display, { estimated: stats.summary.estimated > 0 })],
                 [tx('Tokens locaux', 'Local tokens'), formatTokens(stats.summary.local_tokens)],
                 ['Tokens API', formatTokens(stats.summary.api_tokens)],
+                ...(stats.summary.subscription_tokens ? [[tx('Tokens d’abonnement', 'Subscription tokens'), formatTokens(stats.summary.subscription_tokens)]] : []),
               ].map(([k, v]) => (
                 <div key={k} className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-main)]">
                   <div className="text-[11px] text-[var(--text-muted)]">{k}</div>
@@ -106,7 +107,7 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
               </thead>
               <tbody>
                 {stats.byModel.map((r) => (
-                  <tr key={`${r.provider}:${r.model}`} className="border-t border-[var(--border-subtle)]">
+                  <tr key={`${r.provider}:${r.model}:${r.route}`} className="border-t border-[var(--border-subtle)]">
                     <td className="py-1 truncate max-w-[200px]">
                       {r.model} <span className="text-[var(--text-muted)]">· {r.provider}</span>
                     </td>
@@ -114,7 +115,7 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
                     <td className="text-right">{formatTokens(r.tokens_in)}</td>
                     <td className="text-right">{formatTokens(r.tokens_out)}</td>
                     <td className="text-right">{formatTokens(r.tokens_cache_read + r.tokens_cache_write)}</td>
-                    <td className="text-right">{r.is_local ? 'local' : r.unknown_cost === r.requests ? 'prix inconnu' : formatMoney(r.cost_usd, display, { estimated: r.estimated > 0 })}</td>
+                    <td className="text-right">{rowCost(r, display)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -12,7 +12,7 @@ import { createBackup, listBackups, quickCheck, scheduleRestore, writeFileAtomic
 import { tempDir } from '../security/helpers.mjs';
 
 const require = createRequire(import.meta.url);
-const { resolveDataDir } = require('../../electron/data-dir.cjs');
+const { portableDir, resolveDataDir } = require('../../electron/data-dir.cjs');
 const APP = require('../../openlab.config.json');
 
 const dbFile = (dir) => path.join(dir, APP.databaseFile);
@@ -164,7 +164,7 @@ describe('migrations', () => {
     const failing = [
       ...MIGRATIONS,
       {
-        version: MIGRATIONS.length + 1,
+        version: SCHEMA_VERSION + 1,
         name: 'boom',
         up(raw) {
           raw.exec("UPDATE conversations SET title = 'modifiée'");
@@ -173,10 +173,10 @@ describe('migrations', () => {
       },
     ];
     expect(() => new LocalDB(dir, { migrations: failing })).toThrow(/panne simulée/);
-    expect(listBackups(dir).some((b) => b.reason === `pre-v${MIGRATIONS.length + 1}`)).toBe(true);
+    expect(listBackups(dir).some((b) => b.reason === `pre-v${SCHEMA_VERSION + 1}`)).toBe(true);
 
     const after = new LocalDB(dir);
-    expect(after.getSchemaVersion()).toBe(MIGRATIONS.length);
+    expect(after.getSchemaVersion()).toBe(SCHEMA_VERSION);
     expect(after.listConversations()[0].title).toBe('avant migration');
     after.close();
   });
@@ -251,6 +251,23 @@ describe('legacy data', () => {
 
     // Second launch: nothing imported again.
     expect(resolveDataDir(APP, { userData, appData, home }).importedFrom).toBeNull();
+  });
+
+  it('unzipped on Windows, the data stays beside the program; installed or read-only, it does not', () => {
+    const here = tempDir();
+    const at = (more = {}) => portableDir({ platform: 'win32', exe: path.join(here, 'OpenLab.exe'), packaged: true, ...more });
+    expect(at()).toBe(path.join(here, 'OpenLab-Donnees'));
+    expect(fs.readdirSync(path.join(here, 'OpenLab-Donnees'))).toEqual([]);
+    expect(at({ platform: 'linux' })).toBe('');
+    expect(at({ packaged: false })).toBe('');
+    fs.writeFileSync(path.join(here, 'Uninstall OpenLab.exe'), '');
+    expect(at()).toBe('');
+    // Nothing is left in a folder that cannot be written: here, a file stands where the folder should be.
+    const locked = tempDir();
+    fs.writeFileSync(path.join(locked, 'OpenLab-Donnees'), '');
+    expect(portableDir({ platform: 'win32', exe: path.join(locked, 'OpenLab.exe'), packaged: true })).toBe('');
+    expect(portableDir({ platform: 'win32', exe: path.join(locked, 'absent', 'OpenLab.exe'), packaged: true })).toBe('');
+    expect(fs.existsSync(path.join(locked, 'absent'))).toBe(false);
   });
 
   it('isolated test profiles never import real data', () => {

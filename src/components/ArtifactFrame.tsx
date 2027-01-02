@@ -14,7 +14,8 @@ interface ArtifactFrameProps {
   inert?: boolean;
   className?: string;
   onError?: (message: string) => void;
-  onRendered?: () => void;
+  /** `seen`: there is something to look at, and not a blank page. */
+  onRendered?: (seen: boolean) => void;
   /** Design comments: answer to a postMessage({ type: 'openlab:pick', id, x, y }). */
   onPicked?: (id: string, element: string) => void;
   frameRef?: React.MutableRefObject<HTMLIFrameElement | null>;
@@ -61,7 +62,7 @@ export const ArtifactFrame: React.FC<ArtifactFrameProps> = ({
       if (d.type === 'ready') frame.contentWindow?.postMessage({ type: 'openlab:render', kind, code, bare: autoHeight || inert }, '*');
       else if (d.type === 'size' && autoHeight) setHeight(Math.max(minHeight, Math.min(maxHeight, Number(d.height) || 0)));
       else if (d.type === 'error') cb.current.onError?.(String(d.message || tx('Erreur de rendu', 'Render error')).slice(0, 500));
-      else if (d.type === 'rendered') cb.current.onRendered?.();
+      else if (d.type === 'rendered') cb.current.onRendered?.(d.ok !== false && d.seen !== false);
       else if (d.type === 'picked') cb.current.onPicked?.(String(d.id || ''), String(d.element || '').slice(0, 200));
     };
     window.addEventListener('message', onMessage);

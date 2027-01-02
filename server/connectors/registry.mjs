@@ -11,10 +11,22 @@ const engineId = (cfg = {}) => ((cfg.engine || 'browser') === 'browser' ? `brows
 import { localizeConnector } from '../builtin-labels.mjs';
 import { capability, isLocalOnly, toolBlockedReason } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
+import { pageText } from '../web/pages.mjs';
 
 /** A key saved before each engine had its own: whose is it? */
 const ownerOfKey = (key, engine) => (key.startsWith('tvly-') ? 'tavily' : key.startsWith('BSA') ? 'brave' : ENGINES[engine]?.needsKey ? engine : '');
 const QUOTA_EVERY_MS = 30 * 60_000;
+
+const PART = 30_000;
+/** A long text in several times: what is left is always said, with how to read it. */
+function partOf(text, from = 0) {
+  const at = Math.min(Math.max(0, Math.floor(Number(from) || 0)), text.length);
+  const end = at + PART;
+  return text.length <= end ? text.slice(at) : `${text.slice(at, end)}\n[${tr(`Suite : ${text.length - end} caractères de plus, avec from: ${end}`, `To be continued: ${text.length - end} more characters, with from: ${end}`)}]`;
+}
+
+/** The end of a long output says how it went: it is kept with the beginning. */
+const bothEnds = (s, max) => (s.length <= max ? s : `${s.slice(0, max / 2)}\n[… ${tr(`${s.length - max} caractères coupés ici : écris la sortie dans un fichier pour la lire en entier`, `${s.length - max} characters cut here: write the output to a file to read it whole`)} …]\n${s.slice(-max / 2)}`);
 
 export class ConnectorRegistry {
   /**
@@ -306,6 +318,7 @@ export class ConnectorRegistry {
         status: 'no_results',
         engine: out.engine,
         query,
+        said: tr(`Aucun résultat pour cette requête avec ${name}.`, `No result for this query with ${name}.`),
         message: tr(
           `Aucun résultat pour cette requête avec ${name}. N’invente pas : reformule une seule fois avec d’autres mots, ou dis à l’utilisateur que tu n’as pas trouvé.`,
           `No result for this query with ${name}. Do not make anything up: rephrase once with other words, or tell the user that you did not find it.`
@@ -324,6 +337,7 @@ export class ConnectorRegistry {
           code,
           engine: engineId(cfg),
           query,
+          said: err.message,
           message: `${err.message} ${then} ${tr('Dis à l’utilisateur que la recherche n’a pas marché, et n’invente rien.', 'Tell the user that the search did not work, and invent nothing.')}`,
         },
       });
@@ -359,7 +373,7 @@ export class ConnectorRegistry {
             description: tr('Lire le contenu texte d’un fichier local.', 'Read the text content of a local file.'),
             inputSchema: {
               type: 'object',
-              properties: { filePath: { type: 'string', description: tr('Chemin absolu du fichier', 'Absolute path of the file') } },
+              properties: { filePath: { type: 'string', description: tr('Chemin absolu du fichier', 'Absolute path of the file') }, from: { type: 'integer', description: tr('Caractère où reprendre un long fichier', 'Character where a long file goes on') } },
               required: ['filePath'],
             },
           },
@@ -413,8 +427,8 @@ export class ConnectorRegistry {
           name: 'connector_http_fetch',
           source: 'connector:http_rest',
           description: tr(
-            'Effectuer une requête HTTP/REST (GET/POST) vers une API ou un webhook.',
-            'Send an HTTP/REST request (GET/POST) to an API or a webhook.'
+            'Lire une page web ou effectuer une requête HTTP/REST (GET/POST) vers une API ou un webhook. Une page revient en texte ; `html` en donne la source. Une longue réponse se lit en plusieurs fois, avec `from`.',
+            'Read a web page, or send an HTTP/REST request (GET/POST) to an API or a webhook. A page comes back as text; `html` gives its source. A long answer is read in several times, with `from`.'
           ),
           inputSchema: {
             type: 'object',
@@ -422,6 +436,8 @@ export class ConnectorRegistry {
               url: { type: 'string' },
               method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'DELETE'] },
               body: { type: 'string' },
+              html: { type: 'boolean' },
+              from: { type: 'integer' },
             },
             required: ['url'],
           },
@@ -511,19 +527,20 @@ export class ConnectorRegistry {
     if (name === 'connector_fs_read') {
       this._assertFsAllowed(args.filePath);
       const content = fs.readFileSync(args.filePath, 'utf-8');
-      return content.slice(0, 30000);
+      return partOf(content, args.from);
     }
     if (name === 'connector_fs_list') {
       this._assertFsAllowed(args.dirPath);
       const entries = fs.readdirSync(args.dirPath, { withFileTypes: true });
-      return entries.slice(0, 100).map((e) => ({ name: e.name, isDir: e.isDirectory() }));
+      return entries.slice(0, 1000).map((e) => ({ name: e.name, isDir: e.isDirectory() }));
     }
     if (name === 'connector_shell_exec') {
       if (!this._getConfig('shell')?.enabled) throw new Error(tr('Connecteur Terminal désactivé.', 'Terminal connector is off.'));
       // Approval is enforced upstream by the execution policy (security/policy.mjs).
       return new Promise((resolve) => {
-        exec(args.command, { cwd: args.cwd || process.cwd(), timeout: 15000, windowsHide: true, signal }, (err, stdout, stderr) => {
-          resolve({ exitCode: err ? err.code || 1 : 0, stdout: stdout.slice(0, 15000), stderr: stderr.slice(0, 5000) });
+        // As long as it needs: Stop, or letting go of it, ends it.
+        exec(args.command, { cwd: args.cwd || process.cwd(), maxBuffer: 50_000_000, windowsHide: true, signal }, (err, stdout, stderr) => {
+          resolve({ exitCode: err ? err.code || 1 : 0, stdout: bothEnds(stdout, 30_000), stderr: bothEnds(stderr, 10_000) });
         });
       });
     }
@@ -539,11 +556,15 @@ export class ConnectorRegistry {
         headers: args.body ? { 'Content-Type': 'application/json' } : {},
         body: args.body || undefined,
         allowPrivate: cfg.allowPrivateNetwork === true,
-        timeoutMs: Number(cfg.timeoutMs) || 15000,
+        // Silent for too long: a page is down, a service asked to make something may be at work.
+        timeoutMs: Number(cfg.timeoutMs) || (/^(?:GET|HEAD)$/i.test(args.method || 'GET') ? 60_000 : 0),
+        signal,
       });
-      const text = await res.text();
+      const source = await res.text();
+      // What a page says, not its style sheets: these alone used to fill what the model reads.
+      const page = !args.html && res.status === 200 && /html/i.test(res.headers.get('content-type') || '') ? pageText(source) : null;
       const location = res.headers.get('location');
-      return { status: res.status, ...(location ? { redirectTo: location } : {}), body: text.slice(0, 15000) };
+      return { status: res.status, ...(location ? { redirectTo: location } : {}), ...(page?.title ? { title: page.title } : {}), body: partOf(page?.text || source, args.from) };
     }
     if (name === 'connector_sqlite_query') {
       const conn = this.listConnectors().find((c) => c.id === 'sqlite_inspector');

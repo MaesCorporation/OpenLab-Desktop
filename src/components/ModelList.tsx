@@ -1,14 +1,15 @@
 // The list of models, the same everywhere: what runs on this computer first, by server, then what is online.
-// A local server that does not answer keeps its line and says so: nothing disappears without a word.
+// Only what can be used now: a server that is not there, or a provider that refuses, is said in the settings, not here.
 import React, { useMemo, useState } from 'react';
-import { Brain, Check, Download, Eye, RefreshCw, Wrench } from 'lucide-react';
+import { Brain, Check, ChevronRight, Download, Eye, RefreshCw, Wrench } from 'lucide-react';
 import type { AIModel } from '../types';
 import { tx } from '../i18n';
 import { formatContext, formatPerM, PRICE_SOURCE_LABEL } from '../lib/format';
-import { groupModels, providerLabel, providerState, startHint, type ModelGroup } from '../lib/models';
+import { groupModels, isDetected, providerLabel, providerState, type ModelGroup } from '../lib/models';
 import { api, getCredentials } from '../services/api';
 import { useAppStore } from '../store/appStore';
 import { TOO_BIG } from '../lib/hardware';
+import { SubscriptionList } from './Subscriptions';
 import { ModelsHelp } from './ModelsExplained';
 
 interface ModelListProps {
@@ -19,11 +20,12 @@ interface ModelListProps {
   /** Only where the agent may work. */
   where?: 'any' | 'local' | 'cloud';
   className?: string;
+  /** In a conversation of the user: their subscriptions come first. */
+  subscriptions?: boolean;
 }
 
-/** An online provider can offer hundreds of models: the rest comes with the search, or on request. */
-const SHOWN_ONLINE = 8;
-const SHOWN_FOUND = 60;
+/** A provider can offer hundreds of models: the rest comes with the search, or on request. */
+const SHOWN = 60;
 
 export const refreshModels = () => window.dispatchEvent(new Event('openlab:refresh-models'));
 
@@ -39,18 +41,17 @@ const move = (e: React.KeyboardEvent<HTMLElement>) => {
   all[at + step]?.focus();
 };
 
-export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, filter, onSelect, where = 'any', className = 'max-h-80' }) => {
+export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, filter, onSelect, where = 'any', className = 'max-h-80', subscriptions = false }) => {
   const providers = useAppStore((s) => s.providerStatus);
   const loading = useAppStore((s) => s.modelsLoading);
   const groups = useMemo(() => groupModels(models, providers, filter).filter((g) => where === 'any' || g.isLocal === (where === 'local')), [models, providers, filter, where]);
   const local = groups.filter((g) => g.isLocal);
   const online = groups.filter((g) => !g.isLocal);
-  const broken = providers.filter((p) => p.kind === 'cloud' && !['online', 'no-key'].includes(p.status));
   const onComputer = getCredentials().kind === 'app';
   const section = (title: string, list: ModelGroup[], extra?: React.ReactNode) => (
     <div role="group" aria-label={title}>
       <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-2 py-1 bg-[var(--bg-elevated)] border-b border-[var(--border-subtle)]">
-        <span className="text-xs font-semibold text-[var(--text-primary)]">{title}</span>
+        <span className="text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap">{title}</span>
         {extra}
       </div>
       {list.map((g) => (
@@ -60,6 +61,7 @@ export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, fil
   );
   return (
     <div className={`${className} overflow-y-auto`} role="listbox" aria-label={tx('Modèles disponibles', 'Available models')} aria-busy={loading} onKeyDown={move} data-testid="model-list">
+      {subscriptions && <SubscriptionList selected={selectedModel} filter={filter} onSelect={onSelect} />}
       {where !== 'cloud' &&
         section(
           tx('Sur cet ordinateur', 'On this computer'),
@@ -75,16 +77,9 @@ export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, fil
             </button>
           </span>
         )}
-      {where !== 'cloud' && local.length === 0 && <p className="px-2 py-2 text-xs text-[var(--text-secondary)]">{tx('Aucun modèle local ne correspond.', 'No local model matches.')}</p>}
+      {where !== 'cloud' && local.length === 0 && <p className="px-2 py-2 text-xs text-[var(--text-secondary)]">{filter ? tx('Aucun modèle local ne correspond.', 'No local model matches.') : tx('Aucun modèle local détecté.', 'No local model detected.')}</p>}
       {where !== 'local' && online.length > 0 && section(tx('En ligne', 'Online'), online)}
       {where !== 'local' && online.length === 0 && <p className="px-2 py-2 text-xs text-[var(--text-secondary)]">{filter ? tx('Aucun modèle en ligne ne correspond.', 'No online model matches.') : tx('Aucun modèle en ligne. Ajoutez une clé dans Paramètres › Fournisseurs et modèles.', 'No online model. Add a key in Settings › Providers and models.')}</p>}
-      {where !== 'local' &&
-        !filter &&
-        broken.map((p) => (
-          <p key={p.id} className="px-2 py-1 text-xs text-[var(--text-secondary)]">
-            {providerLabel(p.name, p.id)} <span className="text-[var(--warning)]">· {providerState(p)}</span>
-          </p>
-        ))}
       <p className="px-2 py-1">
         <ModelsHelp />
       </p>
@@ -94,11 +89,12 @@ export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, fil
 
 const Group: React.FC<{ group: ModelGroup; selected: string; searching: boolean; onSelect: (id: string) => void; onComputer: boolean }> = ({ group: g, selected, searching, onSelect, onComputer }) => {
   const [all, setAll] = useState(false);
-  const limit = all ? Infinity : g.isLocal || searching ? SHOWN_FOUND : SHOWN_ONLINE;
+  // Online, one line for each provider: what it offers is opened by a click, by the search, or because it is in use.
+  const [unfolded, setUnfolded] = useState(g.isLocal || g.items.some((m) => m.fullId === selected));
+  const open = unfolded || searching;
   // The chosen one is always in sight.
-  const shown = g.items.filter((m, i) => i < limit || m.fullId === selected);
-  const off = g.status && g.status.status !== 'online' ? providerState(g.status) : '';
-  const detected = g.status?.status === 'disabled' && g.status.detected;
+  const shown = open ? g.items.filter((m, i) => all || i < SHOWN || m.fullId === selected) : [];
+  const detected = isDetected(g.status);
   const turnOn = async () => {
     const { providers } = await api.bootstrap();
     const p = providers.find((x: { id: string }) => x.id === g.id);
@@ -108,26 +104,26 @@ const Group: React.FC<{ group: ModelGroup; selected: string; searching: boolean;
   return (
     <div role="group" aria-label={providerLabel(g.name, g.id)} data-provider={g.id} className="py-1">
       <div className="flex flex-wrap items-center gap-x-2 px-2 py-0.5 text-xs text-[var(--text-secondary)]">
-        <span className="font-medium">{providerLabel(g.name, g.id)}</span>
-        {off ? <span className={detected ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>{off}</span> : <span>{g.items.length || tx('aucun modèle', 'no model')}</span>}
+        {g.isLocal ? (
+          <span className="font-medium">{providerLabel(g.name, g.id)}</span>
+        ) : (
+          <button type="button" aria-expanded={open} onClick={() => setUnfolded(!unfolded)} className="flex flex-1 items-center gap-1 -mx-1 px-1 py-1 rounded text-left font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface)]">
+            <ChevronRight className={`w-3.5 h-3.5 text-[var(--text-secondary)] ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
+            <span className="flex-1 truncate">{providerLabel(g.name, g.id)}</span>
+            <span className="font-normal text-[var(--text-secondary)]">{g.items.length}</span>
+          </button>
+        )}
+        {g.isLocal && (detected ? <span className="text-[var(--success)]">{providerState(g.status!)}</span> : <span>{g.items.length}</span>)}
         {detected && onComputer && (
           <button type="button" onClick={turnOn} className="px-1.5 rounded underline text-[var(--text-primary)]">
             {tx('Activer', 'Turn on')}
           </button>
         )}
       </div>
-      {((off && !detected) || (g.isLocal && !off && !g.items.length)) && <p className="px-2 text-xs text-[var(--text-secondary)]">{startHint(g.id)}</p>}
       {shown.map((m) => (
         <Row key={m.fullId} model={m} selected={m.fullId === selected} onSelect={() => onSelect(m.fullId)} />
       ))}
-      {g.items.length === 0 &&
-        g.status?.known?.slice(0, 6).map((id) => (
-          <div key={id} role="option" aria-selected={selected === `${g.id}:${id}`} aria-disabled="true" className="flex items-center justify-between gap-2 px-2 py-1 text-[13px] text-[var(--text-secondary)]">
-            <span className="truncate">{id}</span>
-            <span className="shrink-0 text-xs">{tx('indisponible', 'unavailable')}</span>
-          </div>
-        ))}
-      {shown.length < g.items.length && (
+      {open && shown.length < g.items.length && (
         <button type="button" onClick={() => setAll(true)} className="px-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline">
           {tx(`Afficher les ${g.items.length} modèles`, `Show all ${g.items.length} models`)}
         </button>
@@ -152,11 +148,10 @@ const Row: React.FC<{ model: AIModel; selected: boolean; onSelect: () => void }>
       <span className="min-w-0 flex-1">
         <span className="block text-[13px] text-[var(--text-primary)] truncate">{m.name}</span>
         <span className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-[var(--text-secondary)]">
-          <span>{providerLabel(m.providerName, m.providerId)}</span>
-          <span>· {m.isLocal ? 'local' : tx('en ligne', 'online')}</span>
-          <span className={ready ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>· {ready ? tx('disponible', 'available') : tx('clé API manquante', 'API key missing')}</span>
-          {m.fit?.verdict === 'fits' && <span>· {tx('adapté à votre ordinateur', 'fits your computer')}</span>}
-          {m.context ? <span>· {formatContext(m.context)}</span> : null}
+          {/* Its provider is the title above; what is listed can be used. Only what is missing is said. */}
+          {!ready && <span className="text-[var(--warning)]">{tx('clé API manquante', 'API key missing')}</span>}
+          {m.fit?.verdict === 'fits' && <span>{tx('adapté à votre ordinateur', 'fits your computer')}</span>}
+          {m.context ? <span>{tx(`lit ${formatContext(m.context)} de jetons`, `reads ${formatContext(m.context)} tokens`)}</span> : null}
           {m.supportsTools && <Wrench className="w-3 h-3" aria-label={tx('Outils', 'Tools')} />}
           {m.supportsVision && <Eye className="w-3 h-3" aria-label="Vision" />}
           {m.supportsReasoning && <Brain className="w-3 h-3" aria-label={tx('Raisonnement', 'Reasoning')} />}

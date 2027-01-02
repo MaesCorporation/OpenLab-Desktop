@@ -22,6 +22,9 @@ export const levelOf = (v) => {
   return ORDER.includes(l) || isBudget(l) ? l : '';
 };
 
+/** The same, for one conversation: 'auto' was chosen there, '' says that nothing was. */
+export const chosenLevel = (v) => levelOf(v) || 'auto';
+
 export function fromOpenRouter(r) {
   if (!r || typeof r !== 'object') return null;
   const efforts = (r.supported_efforts || []).filter((e) => ORDER.includes(e));
@@ -57,6 +60,13 @@ export function fromGemini(id, thinks, reference) {
   if (thinks === false) return null;
   const levels = (reference?.levels || []).filter((l) => ['minimal', 'low', 'medium', 'high', 'xhigh'].includes(l));
   return levels.length || thinks ? info(levels, reference?.default || null) : null;
+}
+
+/** Venice names its levels in its catalogue; a model that thinks without naming any cannot be set. */
+export function fromVenice(can) {
+  const levels = (can?.reasoningEffortOptions || []).filter((l) => ORDER.includes(l));
+  if (levels.length) return info(levels, can.defaultReasoningEffort || null);
+  return can?.supportsReasoning ? info([]) : null;
 }
 
 /** Chat Completions refuses `max`. */
@@ -136,7 +146,7 @@ export function applyReasoning(body, { type, engine = false }, level, r) {
   }
   if (!level) return null;
   if (type === 'ollama') return add({ think: level === 'on' ? true : level === 'none' ? false : level });
-  if (type === 'openai') return add({ reasoning_effort: level });
+  if (type === 'openai' || type === 'venice') return add({ reasoning_effort: level });
   if (type === 'openrouter')
     return add({
       reasoning: isBudget(level)

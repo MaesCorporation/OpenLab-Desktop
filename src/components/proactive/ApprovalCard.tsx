@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, CheckCheck, ShieldAlert, X } from 'lucide-react';
+import { Check, CheckCheck, X } from 'lucide-react';
 import type { GrantRequest, ToolApproval } from '../../types';
 import { api } from '../../services/api';
 import { tx, txMap } from '../../i18n';
@@ -13,7 +13,10 @@ const TOOL_LABELS = txMap({
   sandbox_file: ['Créer un fichier', 'Make a file'],
   channel_send: ['Envoyer un message', 'Send a message'],
   sandbox_run: ['Exécuter un programme', 'Run a program'],
-  code_propose_edit: ['Modifier un fichier', 'Edit a file'],
+  code_write_file: ['Écrire un fichier', 'Write a file'],
+  code_edit_file: ['Modifier un fichier', 'Edit a file'],
+  code_delete_file: ['Supprimer un fichier', 'Delete a file'],
+  code_shell: ['Lancer une commande', 'Run a command'],
 });
 
 export function toolLabel(tool: string) {
@@ -44,6 +47,18 @@ function similarLabel(a: ToolApproval): string {
 
 /** An act in a web page, described by the engine from the element itself (server/browser/risk.mjs). */
 const pageAct = (a: ToolApproval) => String((a.args?._risk as { what?: string } | undefined)?.what || '').replace(/^./, (c) => c.toUpperCase());
+
+/** The whole question, in one sentence. */
+function sentence(a: ToolApproval): string {
+  const text = (v: unknown, max = 120) => (typeof v === 'string' ? (v.length > max ? `${v.slice(0, max)}…` : v).replace(/\s+/g, ' ').trim() : '');
+  const file = text(a.args?.path || a.args?.relativePath || a.args?.filePath || a.args?.name);
+  if (a.args?.skill) return tx(`Lancer un script du skill « ${text(a.args.skill)} » ?`, `Run a script of the skill “${text(a.args.skill)}”?`);
+  if (typeof a.args?.command === 'string') return tx(`Lancer « ${text(a.args.command)} » ?`, `Run “${text(a.args.command)}”?`);
+  if (a.tool === 'code_delete_file') return tx(`Supprimer ${file} ?`, `Delete ${file}?`);
+  if (/^code_|^connector_fs_write/.test(a.tool) && file) return tx(`Modifier ${file} ?`, `Change ${file}?`);
+  const why = text(a.reason || pageAct(a), 240);
+  return why ? `${why}${/[?.!]$/.test(why) ? '' : ' ?'}` : `${toolLabel(a.tool)} ?`;
+}
 
 /** What happens if the user says yes, in their words. */
 function consequence(a: ToolApproval): string {
@@ -89,6 +104,8 @@ export const ApprovalCard: React.FC<{ approval: ToolApproval; onResolved: (id: s
   const [lasting, setLasting] = useState<GrantRequest | null>(null);
   const onComputer = Boolean((window as any).electronAPI);
   const canAllow = a.canAllow !== false;
+  // Asked while the user was elsewhere, or for the program of somebody else: what it would do is said at once.
+  const plain = Boolean(a.runId || a.args?.skill);
   const similar = similarLabel(a);
   const limits = (a.args?._box as { limits?: { seconds: number; memoryMb: number; diskMb: number } } | undefined)?.limits;
 
@@ -107,42 +124,35 @@ export const ApprovalCard: React.FC<{ approval: ToolApproval; onResolved: (id: s
   };
 
   return (
-    <div
-      role="alertdialog"
-      aria-labelledby={`${a.id}-title`}
-      data-testid="approval"
-      className="p-4 rounded-[var(--radius-panel)] bg-[var(--bg-elevated)] border border-[var(--warning)]/60 shadow-md space-y-3"
-    >
-      <div className="flex items-center gap-2">
-        <ShieldAlert className="w-4 h-4 text-[var(--warning)] shrink-0" aria-hidden="true" />
-        <span id={`${a.id}-title`} className="text-sm font-medium text-[var(--text-primary)]">
-          {a.args?.skill ? tx(`Autoriser : lancer un script du skill « ${String(a.args.skill)} » ?`, `Allow: run a script of the skill “${String(a.args.skill)}”?`) : tx(`Autoriser : ${toolLabel(a.tool)} ?`, `Allow: ${toolLabel(a.tool)}?`)}
-        </span>
-        <span className="ml-auto text-[11px] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-muted)]">
-          {tx('Mode', 'Mode')} {a.executionMode}
-        </span>
-      </div>
-      {(a.reason || pageAct(a)) && <p className="text-[13px] text-[var(--text-primary)]">{a.reason || pageAct(a)}</p>}
-      <p className="text-[13px] text-[var(--text-secondary)]">{consequence(a)}</p>
-      <div className="text-[11px] text-[var(--text-muted)]">
-        <code>{a.tool}</code>
-        {a.runId && a.expiresAt && tx(` · sans réponse avant le ${fmtDate(a.expiresAt)}, l’action est refusée`, ` · denied if not answered by ${fmtDate(a.expiresAt)}`)}
-      </div>
-      <pre className="max-h-48 overflow-auto p-2.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs font-mono-code text-[var(--text-primary)] whitespace-pre-wrap break-all">
-        {a.tool === 'connector_shell_exec' && typeof a.args?.command === 'string'
-          ? `${a.args.command}${a.args.cwd ? `\n\n(${tx('dossier :', 'folder:')} ${String(a.args.cwd)})` : ''}`
-          : a.tool === 'sandbox_run' && typeof a.args?.code === 'string'
-            ? a.args.code
-            : JSON.stringify(a.args, null, 2)}
-      </pre>
-      {limits && (
-        <p className="text-xs text-[var(--text-secondary)]" data-testid="sandbox-limits">
-          {tx(
-            `Limites : ${limits.seconds} secondes, ${limits.memoryMb} Mo de mémoire, ${limits.diskMb} Mo sur le disque.`,
-            `Limits: ${limits.seconds} seconds, ${limits.memoryMb} MB of memory, ${limits.diskMb} MB on the disk.`
-          )}
-        </p>
+    <div role="alertdialog" aria-labelledby={`${a.id}-title`} data-testid="approval" className="px-4 py-3 rounded-[var(--radius-panel)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-sm space-y-2">
+      <p id={`${a.id}-title`} className="text-[13px] font-medium text-[var(--text-primary)] break-words">
+        {sentence(a)}
+      </p>
+      {plain && <p className="text-[13px] text-[var(--text-secondary)]">{consequence(a)}</p>}
+      {a.runId && a.expiresAt && (
+        <p className="text-xs text-[var(--text-secondary)]">{tx(`Sans réponse avant le ${fmtDate(a.expiresAt)}, l’action est refusée.`, `Denied if not answered by ${fmtDate(a.expiresAt)}.`)}</p>
       )}
+      <details className="text-xs text-[var(--text-secondary)]">
+        <summary className="cursor-pointer select-none w-fit hover:text-[var(--text-primary)]">{tx('Voir le détail', 'See the details')}</summary>
+        <div className="pt-2 space-y-2">
+          {!plain && <p>{consequence(a)}</p>}
+          <pre className="max-h-48 overflow-auto p-2.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] font-mono-code text-[var(--text-primary)] whitespace-pre-wrap break-all">
+            {typeof a.args?.command === 'string'
+              ? `${a.args.command}${a.args.cwd ? `\n\n(${tx('dossier :', 'folder:')} ${String(a.args.cwd)})` : ''}`
+              : a.tool === 'sandbox_run' && typeof a.args?.code === 'string'
+                ? a.args.code
+                : JSON.stringify(a.args, null, 2)}
+          </pre>
+          {limits && (
+            <p data-testid="sandbox-limits">
+              {tx(
+                `Limites : ${limits.seconds} secondes, ${limits.memoryMb} Mo de mémoire, ${limits.diskMb} Mo sur le disque.`,
+                `Limits: ${limits.seconds} seconds, ${limits.memoryMb} MB of memory, ${limits.diskMb} MB on the disk.`
+              )}
+            </p>
+          )}
+        </div>
+      </details>
       {!canAllow && (
         <p className="text-xs text-[var(--warning)]">{tx('Cette action s’accepte sur l’ordinateur.', 'This action can only be allowed on the computer.')}</p>
       )}

@@ -9,6 +9,7 @@ import { ModelPicker } from '../ModelPicker';
 import { ReasoningPicker } from '../ReasoningPicker';
 import { MoneyField, RateNote } from '../MoneyField';
 import { btn, field } from '../ui';
+import { HuggingFaceCard } from '../HuggingFaceCard';
 import { LevelChoice, LimitFields, noFreedom } from './Freedom';
 import { useToolGroups } from './shared';
 import type { SourceDraft } from './templates';
@@ -450,6 +451,7 @@ export const ToolList: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set })
   const groups = useToolGroups() || [];
   return (
     <div className="space-y-2">
+      <HuggingFaceCard running={groups.map((g) => g.id)} agent={{ tools: draft.tools, give: (ids) => draft.tools && set({ tools: [...new Set([...draft.tools, ...ids])] }) }} />
       {groups.map((g) => (
         <Check
           key={g.id}

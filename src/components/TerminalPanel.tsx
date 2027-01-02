@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { SquareTerminal, ChevronDown, ChevronUp, Square, Trash2 } from 'lucide-react';
+import { SquareTerminal, Square, Trash2, X } from 'lucide-react';
 import { api } from '../services/api';
 
 import { tx } from '../i18n';
@@ -14,8 +14,7 @@ const MAX_LINES = 4000;
  * Code mode terminal. Commands typed here are run by you, in the workspace folder,
  * never by the model. Each command is its own process; `cd` changes the folder.
  */
-export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
-  const [open, setOpen] = useState(false);
+export const TerminalPanel: React.FC<{ conversationId: string; onClose: () => void }> = ({ conversationId, onClose }) => {
   const [lines, setLines] = useState<Line[]>([]);
   const [input, setInput] = useState('');
   const [cwd, setCwd] = useState('');
@@ -27,26 +26,17 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!open || !folder) return;
     api
-      .getTerminal()
+      .getTerminal(conversationId)
       .then((r) => setCwd(r.cwd))
       .catch(() => {});
-  }, [open, folder]);
+  }, [conversationId]);
 
   useEffect(() => {
     outRef.current?.scrollTo({ top: outRef.current.scrollHeight });
   }, [lines]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
-  // "Run the tests", clicked in the code view: the command shows here, with its output, as if typed.
-  const runRef = useRef<(given?: string) => void>(() => {});
-  useEffect(() => {
-    const on = (e: Event) => runRef.current(String((e as CustomEvent).detail || ''));
-    window.addEventListener('openlab:run-command', on);
-    return () => window.removeEventListener('openlab:run-command', on);
-  }, []);
-
   const push = (kind: Line['kind'], text: string) =>
     setLines((prev) => {
       const next = [...prev];
@@ -57,8 +47,8 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
       return next.length > MAX_LINES ? next.slice(-MAX_LINES) : next;
     });
 
-  const run = async (given?: string) => {
-    const command = (given ?? input).trim();
+  const run = async () => {
+    const command = input.trim();
     if (!command || busy) return;
     if (command === 'clear' || command === 'cls') {
       setLines([]);
@@ -68,12 +58,13 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
     setHistory((h) => [...h.filter((x) => x !== command), command].slice(-100));
     setHIdx(-1);
     setInput('');
-    push('cmd', `${cwd || folder}> ${command}`);
+    push('cmd', `${cwd}> ${command}`);
     setBusy(true);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     try {
       await api.streamTerminal(
+        conversationId,
         command,
         (ev) => {
           if (ev.type === 'start') setRunningId(ev.id);
@@ -91,7 +82,6 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
       setRunningId(null);
     }
   };
-  runRef.current = run;
 
   const stop = async () => {
     if (runningId) await api.killTerminal(runningId).catch(() => {});
@@ -100,12 +90,7 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
   return (
     <section className="border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex flex-col" aria-label="Terminal" data-testid="terminal-panel">
       <div className="flex items-center gap-2 px-3 py-1.5 text-xs text-[var(--text-secondary)]">
-        <button onClick={() => setOpen((v) => !v)} className="flex items-center gap-1.5 hover:text-[var(--text-primary)]" aria-expanded={open}>
-          <SquareTerminal size={14} /> Terminal
-          {open ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
-        </button>
-        {open && (
-          <>
+        <SquareTerminal size={14} aria-hidden="true" /> Terminal
             <span className="truncate font-mono-code text-[11px] text-[var(--text-muted)]" title={cwd}>
               {cwd}
             </span>
@@ -122,17 +107,11 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
             <button onClick={() => setLines([])} aria-label={tx('Effacer le terminal', 'Clear the terminal')} className="p-1 hover:text-[var(--text-primary)]">
               <Trash2 size={12} />
             </button>
-          </>
-        )}
+            <button onClick={onClose} aria-label={tx('Fermer le terminal', 'Close the terminal')} className="p-1 hover:text-[var(--text-primary)]">
+              <X size={12} />
+            </button>
       </div>
-      {open && (
         <div className="h-64 flex flex-col">
-          {!folder ? (
-            <p className="px-3 py-4 text-xs text-[var(--text-muted)]">
-              {tx('Choisissez d’abord un dossier de travail dans le panneau Code.', 'First choose a working folder in the Code panel.')}
-            </p>
-          ) : (
-            <>
               <div
                 ref={outRef}
                 className="flex-1 overflow-auto px-3 py-2 font-mono-code text-[11px] leading-relaxed whitespace-pre-wrap break-all"
@@ -202,10 +181,7 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
                   className="flex-1 bg-transparent font-mono-code text-[11px] text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none"
                 />
               </div>
-            </>
-          )}
         </div>
-      )}
     </section>
   );
 };

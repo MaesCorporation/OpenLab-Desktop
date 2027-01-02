@@ -1,5 +1,4 @@
 // Projects: the list, then one project on its own page.
-import type { StudyPlace } from '../studies/StudiesView';
 import React, { useEffect, useRef, useState } from 'react';
 import { FolderKanban, Plus, Search, Upload } from 'lucide-react';
 import type { Agent, AIModel, Artifact, Conversation, Project, ProjectPreview, ProjectStatus, ScheduledTask } from '../../types';
@@ -29,7 +28,6 @@ export interface ProjectsViewProps {
   onOpenConversation: (id: string) => void;
   onOpenArtifact: (art: Artifact) => void;
   onOpenTasks: () => void;
-  onOpenStudy: (place: StudyPlace) => void;
 }
 
 export const ProjectsView: React.FC<ProjectsViewProps> = (props) => {
@@ -74,7 +72,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = (props) => {
   return (
     <Screen
       title={tx('Projets', 'Projects')}
-      context={tx('Discussions, agents, documents, artéfacts et études réunis autour d’un même sujet.', 'Chats, agents, documents, artifacts and studies gathered around one subject.')}
+      context={tx('Discussions, agents, documents et artéfacts réunis autour d’un même sujet.', 'Chats, agents, documents and artifacts gathered around one subject.')}
       testId="projects"
       actions={
         !creating &&

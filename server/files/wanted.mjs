@@ -69,7 +69,7 @@ export function wantedFiles(asked, known = []) {
 /** What each tool that can make files said of them. */
 const toldBy = (executed) =>
   executed
-    .filter((t) => !t.isError && /^(sandbox_|skill_exec_|mcp__|connector_fs_write|code_propose_edit|delegate_task$)/.test(t.name))
+    .filter((t) => !t.isError && /^(sandbox_|skill_exec_|mcp__|connector_fs_write|code_(?:write|edit)_file|delegate_task$)/.test(t.name))
     .map((t) => {
       try {
         const r = JSON.parse(t.output);

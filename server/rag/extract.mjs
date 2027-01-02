@@ -41,6 +41,17 @@ function httpError(status, message, more) {
   return Object.assign(new Error(message), { status, ...more });
 }
 
+/** One damaged page does not take the others away. */
+async function pageByPage(pdf) {
+  const text = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const items = await pdf.getPage(n).then((p) => p.getTextContent(), () => null).then((c) => c?.items || [], () => []);
+    text.push(items.map((i) => `${i.str ?? ''}${i.hasEOL ? '\n' : ''}`).join(''));
+  }
+  if (!text.some((t) => t.trim())) throw httpError(422, tr('PDF illisible : il est abîmé.', 'Unreadable PDF: it is damaged.'));
+  return { text, totalPages: pdf.numPages };
+}
+
 async function pdfText(buf) {
   const { getDocumentProxy, extractText } = await import('unpdf');
   let pdf;
@@ -54,7 +65,7 @@ async function pdfText(buf) {
         : tr(`PDF illisible (${err.message}).`, `Unreadable PDF (${err.message}).`)
     );
   }
-  const { text, totalPages } = await extractText(pdf, { mergePages: false });
+  const { text, totalPages } = await extractText(pdf, { mergePages: false }).catch(() => pageByPage(pdf));
   const pages = text.map((t) =>
     String(t || '')
       .replace(/[ \t]+\n/g, '\n')

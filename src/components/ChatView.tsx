@@ -2,7 +2,7 @@ import { Slot } from '../extensions/registry';
 import React, { useEffect, useRef, useState } from 'react';
 import { MessageMarkdown } from './MessageMarkdown';
 import { Wrench, ChevronDown, ChevronRight, Layers, Copy, Pencil, RotateCcw, Volume2, VolumeX, Check, Sparkles, AlertCircle, Loader2 } from 'lucide-react';
-import type { Agent, AIModel, Artifact, Attachment, Message, Project, Skill, ToolCallRecord } from '../types';
+import type { Agent, AIModel, Artifact, Attachment, Message, Project, Skill, ToolCallRecord, TraceStep } from '../types';
 import { OpenLabLogo } from './OpenLabLogo';
 import { Composer } from './Composer';
 import { MessageAttachments } from './MessageAttachments';
@@ -11,10 +11,9 @@ import { WhyLine } from './agents/AgentChat';
 import { AgentAvatar } from './agents/shared';
 import { MessageUsageLine } from './MessageUsageLine';
 import { TraceBlock, TruthBox } from './TraceBlock';
+import { SessionCheck, VerifiedAnswer } from './CheckedBox';
 import { MadeFiles } from './MadeFiles';
-import { LiveSandbox, SandboxCard } from './SandboxCard';
 import { MediaSteps, type MediaProgress } from './MediaSteps';
-import { runsOf } from '../lib/sandbox';
 import { useAppStore } from '../store/appStore';
 import { ConversationUsageBar } from './ConversationUsageBar';
 
@@ -31,6 +30,9 @@ interface ChatViewProps {
   streamingText: string;
   streamingThinking?: string;
   streamingTools: ToolCallRecord[];
+  streamingSteps: TraceStep[];
+  /** A session of code: the trace shows the lines changed and the commands. */
+  code?: boolean;
   matchedSkills: string[];
   isStreaming: boolean;
   onStop: () => void;
@@ -47,6 +49,8 @@ interface ChatViewProps {
   reasoningEffort: string;
   onChangeEffort: (level: string) => void;
   executionMode: 'Auto' | 'Demander' | 'Plan';
+  /** What this conversation asks the user, above the composer. */
+  asks?: React.ReactNode;
   onChangeExecutionMode: (m: 'Auto' | 'Demander' | 'Plan') => void;
   projects: Project[];
   selectedProjectId: string | null;
@@ -62,6 +66,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   streamingText,
   streamingThinking = '',
   streamingTools,
+  streamingSteps,
+  code = false,
   media,
   matchedSkills,
   isStreaming,
@@ -76,6 +82,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   reasoningEffort,
   onChangeEffort,
   executionMode,
+  asks,
   onChangeExecutionMode,
   projects,
   selectedProjectId,
@@ -131,7 +138,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full min-h-0">
+    <div className="flex-1 flex flex-col h-full min-h-0 min-w-0">
       {/* Messages Scroll Area */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
         <div className="max-w-3xl mx-auto space-y-6">
@@ -192,18 +199,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     </div>
                   ) : (
                     <div className="group">
-                      <TraceBlock trace={m.meta?.trace} tools={m.tool_calls} />
-                      {runsOf(m.tool_calls).map((id, i, all) => (
-                        <SandboxCard key={id} runId={id} redone={i < all.length - 1} joined={(name) => Boolean(m.meta?.files?.some((f) => f.name === name))} />
-                      ))}
+                      <TraceBlock trace={m.meta?.trace} tools={m.tool_calls} code={code} />
 
                       <div className="prose-chat">
                         <MessageMarkdown content={m.content} artifacts={msgArtifacts} onOpenArtifact={onOpenArtifact} />
                       </div>
 
                       <MadeFiles files={m.meta?.files} />
-                      <TruthBox claims={m.meta?.unconfirmed} />
-                      <MessageSources message={m} advice={adviceId === m.id} />
+                      {!m.meta?.verified && <TruthBox claims={m.meta?.unconfirmed} />}
+                      <SessionCheck check={m.meta?.check} />
+                      {m.meta?.verified ? <VerifiedAnswer v={m.meta.verified} /> : <MessageSources message={m} advice={adviceId === m.id} />}
                       <WhyLine message={m} />
 
                       {/* Footer metadata */}
@@ -267,12 +272,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <TraceBlock
                   trace={streamingThinking.trim() ? { ms: 0, thinking: { ms: 0, text: streamingThinking } } : null}
                   tools={streamingTools}
+                  steps={streamingSteps}
+                  owner={conversationId ? `chat:${conversationId}` : undefined}
+                  code={code}
                   live={{ answering: Boolean(streamingText) }}
                 />
-                {streamingTools.some((t) => t.name === 'sandbox_run' && !t.output) && conversationId && <LiveSandbox owner={`chat:${conversationId}`} />}
-                {runsOf(streamingTools).map((id, i, all) => (
-                  <SandboxCard key={id} runId={id} redone={i < all.length - 1} joined={() => true} />
-                ))}
 
                 {streamingText ? (
                   <div className="prose-chat">
@@ -294,9 +298,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       {/* Bottom Sticky Composer */}
       <div className="shrink-0 px-4 sm:px-8 pb-4 pt-2 bg-gradient-to-t from-[var(--bg-main)] via-[var(--bg-main)] to-transparent">
+        {asks}
         <Composer
           compact
           agent={agent}
+          placeholder={code ? tx('Demandez une modification…', 'Ask for a change…') : undefined}
           onSend={onSend}
           isStreaming={isStreaming}
           onStop={onStop}

@@ -4,7 +4,7 @@ import { Lock, Play, Plus, Square, X } from 'lucide-react';
 import type { AgentCase, AgentEvaluation } from '../../../../types';
 import { api } from '../../../../services/api';
 import { tx } from '../../../../i18n';
-import { money } from '../../../studies/shared';
+import { money } from '../helpers';
 import { btn, field } from '../../../ui';
 import { MessageMarkdown } from '../../../MessageMarkdown';
 import { Trial } from '../SimpleTab';

@@ -94,7 +94,8 @@ describe.skipIf(!state.ok)('in a closed box', () => {
   const code = place('code');
   const open = place('open');
   const closed = place('closed');
-  const target = net.createServer((s) => s.end()).listen(0, '127.0.0.1');
+  let arrived = 0;
+  const target = net.createServer((s) => (arrived++, s.end())).listen(0, '127.0.0.1');
   let id;
   beforeAll(async () => {
     fs.writeFileSync(path.join(code, 'server.cjs'), SERVER);
@@ -126,7 +127,10 @@ describe.skipIf(!state.ok)('in a closed box', () => {
     // Tried for real: a system may give the box a folder of the same name, so what counts is seen from here.
     for (const dir of [open, closed, os.homedir()]) await call('write', { path: path.join(dir, 'olmcp-escaped.txt') });
     for (const dir of [open, closed, os.homedir()]) expect(fs.existsSync(path.join(dir, 'olmcp-escaped.txt')), dir).toBe(false);
-    expect(await call('connect', { port: target.address().port })).toMatch(/^no:/);
+    // Seen from here too: the box has a 127.0.0.1 of its own, where a door of OpenLab may have the same number.
+    for (let i = 0; i < 3; i++) await call('connect', { port: target.address().port });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(arrived).toBe(0);
     const env = await call('env');
     expect(env.GIVEN).toBe('yes');
     expect(JSON.stringify(env)).not.toContain('must-not-leave');

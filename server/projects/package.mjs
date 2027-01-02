@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { cleanAttachments } from '../ai/attachments.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
+import { measuredReport, titled } from '../storage/old-studies.mjs';
 import { NOTE } from './projects.mjs';
 
 const FORMAT = 'openlab-project';
@@ -21,8 +22,8 @@ const date = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new
 const TYPES = ['html', 'react', 'svg', 'mermaid'];
 
 export class ProjectPackages {
-  constructor({ db, rag, studies, agents, secrets = () => [], onChange = () => {} }) {
-    Object.assign(this, { store: db, sql: db.db, rag, studies, agents, secrets, onChange });
+  constructor({ db, rag, agents, secrets = () => [], onChange = () => {} }) {
+    Object.assign(this, { store: db, sql: db.db, rag, agents, secrets, onChange });
     this.previews = new Map();
   }
 
@@ -67,19 +68,6 @@ export class ProjectPackages {
         .listArtifacts()
         .filter((a) => a.project_id === id)
         .map((a) => ({ id: a.id, conversation_id: a.conversation_id, title: hide(a.title), type: a.type, language: a.language, created_at: a.created_at, updated_at: a.updated_at, versions: a.versions.map((v) => ({ version: v.version, content: hide(v.content), created_at: v.created_at })) })),
-      studies: this.studies.list(id).map(({ id: sid }) => {
-        const s = this.sql.prepare('SELECT * FROM studies WHERE id = ?').get(sid);
-        const results = this.sql.prepare('SELECT model, case_id, turn, at, answer, error, latency_ms, tokens_out, cost_usd, sources_json, rating FROM study_results WHERE study_id = ?').all(sid);
-        return {
-          title: hide(s.title),
-          // As it was frozen, to the letter: its hash must still match.
-          definition: s.definition_json,
-          frozen_at: s.frozen_at,
-          frozen_hash: s.frozen_hash,
-          created_at: s.created_at,
-          results: results.map(({ sources_json, ...r }) => ({ ...r, answer: hide(r.answer), error: hide(r.error), sources: JSON.parse(sources_json || '[]') })),
-        };
-      }),
       // Said for information: an agent has its own memory and its own rights, it does not travel.
       agents: this.agents.list().filter((a) => a.project_ids.includes(id)).map((a) => ({ name: hide(a.name), mission: hide(a.mission) })),
       journal: this.sql.prepare('SELECT at, event, subject, detail FROM project_log WHERE project_id = ? ORDER BY id').all(id).map((l) => ({ ...l, subject: hide(l.subject), detail: hide(l.detail) })),
@@ -136,19 +124,21 @@ export class ProjectPackages {
         const versions = list(a.versions).filter((v) => typeof v.content === 'string' && v.content);
         return TYPES.includes(a.type) && versions.length && { conversation_id: text(a.conversation_id, 80), title: text(a.title).trim() || 'Artéfact', type: a.type, language: text(a.language, 20) || 'html', versions };
       }),
-      studies: keep('studies', (s) => {
+    };
+    // A file of an older OpenLab: its measured studies cannot be run any more, their answers are kept as a page to read.
+    cleaned.artifacts.push(
+      ...keep('studies', (s) => {
         try {
           const def = JSON.parse(s.definition);
-          // Written as this version of OpenLab writes it, or it could not be read again safely.
-          if (JSON.stringify(this.studies.clean(def)) !== s.definition) return null;
-          const frozen = Boolean(s.frozen_at) && crypto.createHash('sha256').update(s.definition).digest('hex') === s.frozen_hash;
-          if (s.frozen_at && !frozen) return null;
-          return { title: text(s.title, 160).trim() || tr('Étude', 'Study'), definition: s.definition, def, frozen_at: frozen ? date(s.frozen_at) : '', frozen_hash: frozen ? s.frozen_hash : '', results: frozen ? list(s.results) : [] };
+          const results = list(s.results).filter((r) => typeof r?.answer === 'string').slice(0, 1000);
+          const title = text(s.title, 160).trim() || tr('Ancienne étude', 'Old study');
+          const body = measuredReport({ frozen_at: text(s.frozen_at, 40), frozen_hash: text(s.frozen_hash, 64) }, def, results);
+          return body && { conversation_id: '', title, type: 'markdown', language: 'markdown', versions: [{ content: titled(title, text(def.question, 4000), body) }] };
         } catch {
           return null;
         }
-      }),
-    };
+      })
+    );
     for (const [k, v] of this.previews) if (v.expires < Date.now()) this.previews.delete(k);
     const token = crypto.randomBytes(16).toString('hex');
     this.previews.set(token, { ...cleaned, expires: Date.now() + PREVIEW_MS });
@@ -159,14 +149,13 @@ export class ProjectPackages {
       documents: cleaned.documents.map((d) => ({ title: d.filename, chars: d.content.length })),
       conversations: cleaned.conversations.map((c) => ({ title: c.title, messages: c.messages.length, updated_at: c.updated_at })),
       artifacts: cleaned.artifacts.map((a) => ({ title: a.title, type: a.type, versions: a.versions.length })),
-      studies: cleaned.studies.map((s) => ({ title: s.title, answers: s.results.length, frozen: Boolean(s.frozen_at) })),
       agents: list(data.agents).slice(0, 50).map((a) => text(a.name, 80)),
       skipped,
     };
   }
 
   /** @param {{token:string, name?:string, parts?:string[]}} p `parts`: what the user kept */
-  async import({ token, name, parts = ['documents', 'conversations', 'artifacts', 'studies'] }) {
+  async import({ token, name, parts = ['documents', 'conversations', 'artifacts'] }) {
     const d = this.previews.get(String(token || ''));
     if (!d || d.expires < Date.now()) throw fail(tr('Cet aperçu a expiré : choisissez de nouveau le fichier.', 'This preview has expired: choose the file again.'), 410);
     this.previews.delete(token);
@@ -206,20 +195,6 @@ export class ProjectPackages {
           for (const a of d.artifacts) {
             const id = crypto.randomUUID();
             for (const v of a.versions) store.upsertArtifact({ id, conversation_id: convIds.get(a.conversation_id) || '', project_id: projectId, title: a.title, type: a.type, language: a.language, content: v.content });
-          }
-        if (want('studies'))
-          for (const s of d.studies) {
-            const id = crypto.randomUUID();
-            const now = new Date().toISOString();
-            sql
-              .prepare('INSERT INTO studies (id, project_id, title, definition_json, status, message, frozen_at, frozen_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-              .run(id, projectId, s.title, s.definition, s.frozen_at ? 'done' : 'draft', s.frozen_at ? tr('Réponses venues d’un fichier importé.', 'Answers from an imported file.') : '', s.frozen_at, s.frozen_hash, now, now);
-            const put = sql.prepare('INSERT OR IGNORE INTO study_results (id, study_id, model, case_id, turn, at, answer, error, latency_ms, tokens_out, cost_usd, sources_json, rating) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-            for (const r of s.results) {
-              if (!s.def.models.includes(r.model) || !s.def.cases.some((c) => c.id === r.case_id) || !(r.turn >= 1 && r.turn <= s.def.turns)) continue;
-              const sources = list(r.sources).slice(0, 10).map((x) => ({ id: docIds.get(x.id) || '', title: text(x.title, 260) }));
-              put.run(crypto.randomUUID(), id, r.model, r.case_id, Math.round(r.turn), date(r.at), text(r.answer, 50_000), text(r.error, 500), Math.max(0, Number(r.latency_ms) || 0), Math.max(0, Math.round(Number(r.tokens_out) || 0)), Number.isFinite(r.cost_usd) ? r.cost_usd : null, JSON.stringify(sources), ['good', 'bad'].includes(r.rating) ? r.rating : '');
-            }
           }
       });
     } catch (err) {

@@ -1,11 +1,11 @@
 import { keepOriginals } from './lib/attachments';
-import { ChartNoAxesColumn, Bot, Brain, Clock, FolderKanban, Inbox, Layers, MessageCircleDashed, MessageSquare, PanelLeft, Pause, Play, Plug, Plus, Settings, Upload } from 'lucide-react';
+import { Bot, Brain, Clock, FolderKanban, Inbox, Layers, MessageCircleDashed, MessageSquare, PanelLeft, Pause, Play, Plug, Plus, Settings, Upload } from 'lucide-react';
 import { isAutoRead, speak, stopSpeaking } from './lib/speech';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { applyAppearance } from './theme/theme';
 import { getLang, setLang, tx, useTx } from './i18n';
 import { levelOf } from './lib/reasoning';
-import { StudiesView, type StudyPlace } from './components/studies/StudiesView';
+import { missingModel } from './lib/models';
 import { CustomizationStyles, registerContribution, reloadCustomization, useCustomization } from './extensions/registry';
 import { api, AuthError, clearDeviceToken, getCredentials, hasCredentials, onLocked, type AccountStatus } from './services/api';
 import type {
@@ -16,7 +16,6 @@ import type {
   AppSettings,
   Artifact,
   Attachment,
-  CodeDiffProposal,
   Connector,
   Conversation,
   MCPServer,
@@ -30,6 +29,7 @@ import type {
   Skill,
   ToolApproval,
   ToolCallRecord,
+  TraceStep,
 } from './types';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
@@ -37,7 +37,8 @@ import { WelcomeView } from './components/WelcomeView';
 import { ChatView } from './components/ChatView';
 import type { MediaProgress } from './components/MediaSteps';
 import { ArtifactPanel } from './components/ArtifactPanel';
-import { CodeModeView } from './components/CodeModeView';
+import { CodePanel } from './components/CodePanel';
+import { FolderCard, openFolder } from './components/FolderAccess';
 import { ProjectsView } from './components/projects/ProjectsView';
 import { interrupt, voiceDelta, voiceDone, voiceFailed, voiceOn, wireVoice } from './lib/voiceChat';
 import { addFromCatalog } from './components/agents/CatalogView';
@@ -58,6 +59,7 @@ import { PluginsView } from './components/PluginsView';
 import { SearchModal, type Command } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
 import { PairingScreen } from './components/PairingScreen';
+import { RegimeNotice } from './components/RegimeNotice';
 import { ToolApprovals } from './components/ToolApprovals';
 import { Notices, type Notice } from './components/Notices';
 import { AccountSetupScreen, LockScreen } from './components/AccountGate';
@@ -69,7 +71,8 @@ import { PluginHost, handlePluginCall, reloadPlugins } from './plugins/host';
 import { playSound } from './sounds';
 import { comboFromEvent, getShortcuts, setShortcutOverrides, setShortcutSaver } from './shortcuts';
 import { UsageWidget } from './components/UsageWidget';
-import { appStore, DEFAULT_USAGE_DISPLAY, usageDisplayOf } from './store/appStore';
+import { loadSubscriptions } from './components/Subscriptions';
+import { appStore, DEFAULT_USAGE_DISPLAY, type LongWork, NO_LIMITS, NO_LONG_WORK, useAppStore, usageDisplayOf } from './store/appStore';
 
 const EMPTY_REMOTE: RemoteInfo = { enabled: false, ips: [], port: 0, listening: [], tunnelUrl: '', keyStorage: 'os' };
 
@@ -78,10 +81,24 @@ export function App() {
   const setSidebarOpen = useCallback((next: boolean | ((v: boolean) => boolean)) => setSidebarOpenState(next), []);
   useEffect(() => localStorage.setItem('openlab_sidebar', sidebarOpen ? 'open' : 'rail'), [sidebarOpen]);
   const [activeView, setActiveView] = useState<NavView>('chat');
-  /** Chat or Code: the switch always leads to the conversation screen, where the code tools are. */
-  const changeMode = (m: typeof mode) => {
+  /** What was open in the other half, found again when coming back. */
+  const lastOpen = useRef<Record<AppMode, string | null>>({ chat: null, code: null });
+  /**
+   * Chat and Code are two places, as two tabs: each has its own conversations and its own home. The switch always leads to
+   * the one asked for, from any screen; a conversation of the other never stays on the screen.
+   */
+  const changeMode = (m: AppMode) => {
+    setActiveView('chat');
+    if (m === mode) return;
+    lastOpen.current[mode] = activeConvId;
+    const back = lastOpen.current[m];
     setMode(m);
-    if (m === 'code') setActiveView('chat');
+    // On a home, what is being typed goes along. A temporary chat is kept nowhere: it is not thrown away by a click.
+    if ((!activeConvId && !messages.length && !back) || (temporaryRef.current && messages.length)) {
+      if (!activeConvId && !messages.length) appStore.set({ kind: '', folder: appStore.get().folder || usualFolder(m) });
+      return;
+    }
+    void openConversation(back && conversations.some((c) => c.id === back) ? back : null, true, m);
   };
   const [mode, setMode] = useState<AppMode>('chat');
 
@@ -113,6 +130,7 @@ export function App() {
   };
   const [providers, setProviders] = useState<ProviderConfig[]>([]);
   const [models, setModels] = useState<AIModel[]>([]);
+  const providerStatus = useAppStore((s) => s.providerStatus);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -134,7 +152,6 @@ export function App() {
   useEffect(() => appStore.set({ connectors, skills }), [connectors, skills]);
   const [tasks, setTasks] = useState<ScheduledTask[]>([]);
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
-  const [usage, setUsage] = useState<any>(null);
   const [remoteInfo, setRemoteInfo] = useState<RemoteInfo>(EMPTY_REMOTE);
   const [approvals, setApprovals] = useState<ToolApproval[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
@@ -186,24 +203,33 @@ export function App() {
       cancelled = true;
     };
   }, [needsPairing, authVersion]);
-  const [pendingDiffs, setPendingDiffs] = useState<CodeDiffProposal[]>([]);
 
-  /** The screen of the studies, and a conclusion that becomes a task. */
-  const [studyPlace, setStudyPlace] = useState<StudyPlace>({ id: '' });
-  const [taskDraft, setTaskDraft] = useState<{ name: string; prompt: string } | null>(null);
 
   const [selectedModel, setSelectedModel] = useState('ollama:llama3.2');
   useTx(); // re-render the whole tree when the language changes
   /** How much the model thinks, among the levels it really has; '' lets it decide. */
   const [reasoningEffort, setReasoningEffort] = useState('');
   const keptEffort = (model: string) => settingsRef.current?.assistant?.reasoningByModel?.[model] || '';
+  /** What is chosen here is kept with this conversation, at once: another one, opened meanwhile, keeps its own. */
+  const keepInConversation = (patch: Partial<Conversation>) => {
+    const conv = activeConvId && conversations.find((c) => c.id === activeConvId);
+    if (!conv || conv.agent_id) return;
+    setConversations((list) => list.map((c) => (c.id === conv.id ? { ...c, ...patch } : c)));
+    api.updateConversation(conv.id, patch).catch((e) => setNotices((n) => [...n, { id: `keep-${Date.now()}`, level: 'error', message: e.message }]));
+  };
   /** Another model comes back with the level it was last given. */
   const chooseModel = (id: string) => {
     setSelectedModel(id);
     setReasoningEffort(keptEffort(id));
+    keepInConversation({ model: id, reasoning_effort: keptEffort(id) || 'auto' });
+  };
+  const chooseExecutionMode = (m: Conversation['execution_mode']) => {
+    setExecutionMode(m);
+    keepInConversation({ execution_mode: m });
   };
   const chooseEffort = (level: string) => {
     setReasoningEffort(level);
+    keepInConversation({ reasoning_effort: level || 'auto' });
     const assistant = settingsRef.current?.assistant;
     if (assistant) handleUpdateSetting('assistant', { ...assistant, reasoningByModel: { ...assistant.reasoningByModel, [selectedModel]: level } });
   };
@@ -215,6 +241,7 @@ export function App() {
   const [openProjectId, setOpenProjectId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [projectsVersion, setProjectsVersion] = useState(0);
+  const [longWork, setLongWork] = useState<Record<string, LongWork[]>>({});
 
   // One live answer per conversation: a slow model in one conversation never blocks
   // another. `view` identifies the chat screen a stream was started from, so a stream
@@ -225,6 +252,7 @@ export function App() {
     text: string;
     thinking: string;
     tools: ToolCallRecord[];
+    steps: TraceStep[];
     skills: string[];
     media?: MediaProgress;
     controller: AbortController;
@@ -253,8 +281,13 @@ export function App() {
   const streamingText = activeStream?.text || '';
   const streamingThinking = activeStream?.thinking || '';
   const streamingTools = activeStream?.tools || [];
+  const streamingSteps = activeStream?.steps || [];
   const matchedSkills = activeStream?.skills || [];
 
+  /** Beside a session of code: its panel, and the terminal of the user. */
+  const [panel, setPanel] = useState(true);
+  const [terminal, setTerminal] = useState(false);
+  const inFolder = useAppStore((s) => Boolean(s.folder));
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsModal, setSettingsModal] = useState<{ open: boolean; tab: string }>({ open: false, tab: 'account' });
   const [wsConnected, setWsConnected] = useState(false);
@@ -276,7 +309,6 @@ export function App() {
       setSkills(data.skills || []);
       setTasks(data.tasks || []);
       setDevices(data.devices || []);
-      setUsage(data.usage);
       appStore.set({ usage: data.usage, usageDisplay: usageDisplayOf(data.settings?.usageDisplay, data.settings?.appearance?.language || 'fr'), traces: data.settings?.appearance?.traces || 'summary' });
       setRemoteInfo(data.remoteInfo || EMPTY_REMOTE);
       setApprovals(data.pendingApprovals || []);
@@ -307,6 +339,7 @@ export function App() {
   }, []);
 
   const loadModels = useCallback(async () => {
+    void loadSubscriptions();
     appStore.set({ modelsLoading: true });
     try {
       const res = await api.getModels();
@@ -408,6 +441,8 @@ export function App() {
             })
           )
           .catch(() => {});
+      } else if (msg.type === 'tool_waits') {
+        setLongWork((prev) => ({ ...prev, [msg.conversationId]: msg.calls }));
       } else if (msg.type === 'api_updated') {
         window.dispatchEvent(new Event('openlab:api'));
       } else if (msg.type === 'import_progress') {
@@ -425,8 +460,6 @@ export function App() {
             .getConversation(shown)
             .then((r) => activeConvIdRef.current === shown && !streamsRef.current.has(shown) && setMessages(r.conversation.messages || []))
             .catch(() => {});
-      } else if (msg.type === 'research_updated') {
-        window.dispatchEvent(new CustomEvent('openlab:research', { detail: msg.id }));
       } else if (msg.type === 'projects_updated') {
         setProjectsVersion((v) => v + 1);
         api
@@ -500,8 +533,9 @@ export function App() {
         window.dispatchEvent(new Event('openlab:channels'));
       } else if (msg.type === 'telegram_updated') {
         window.dispatchEvent(new Event('openlab:telegram'));
+      } else if (msg.type === 'subscriptions_updated') {
+        void loadSubscriptions();
       } else if (msg.type === 'usage_updated') {
-        setUsage(msg.usage);
         appStore.set({ usage: msg.usage });
       } else if (msg.type === 'budget_alert') {
         const text =
@@ -524,10 +558,6 @@ export function App() {
           setPairingNotice(tx('Cet appareil a été déconnecté depuis l’ordinateur.', 'This device was disconnected from the computer.'));
           setNeedsPairing(true);
         }
-      } else if (msg.type === 'code_diff_proposed') {
-        setPendingDiffs((prev) => [...prev, msg.proposal]);
-      } else if (msg.type === 'code_diff_resolved') {
-        setPendingDiffs((prev) => prev.map((d) => (d.id === msg.id ? { ...d, status: msg.status } : d)));
       } else if (msg.type === 'plugin_call') {
         handlePluginCall(msg);
       } else if (msg.type === 'plugins_updated') {
@@ -587,9 +617,23 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  /** In Code, the folder set in the settings; a conversation of Chat starts without any. */
+  const usualFolder = (m: AppMode) => (m === 'code' && settingsRef.current?.codeWorkspace?.activeFolder ? { path: settingsRef.current.codeWorkspace.activeFolder, access: 'write' as const } : null);
   const agentsRef = useRef<Agent[]>([]);
   agentsRef.current = agents;
-  const openConversation = async (id: string | null, pushHistory = true) => {
+  // An action the server refused, and that no screen caught: said, never lost. Only what the server answered, in its own words.
+  useEffect(() => {
+    const said = (e: PromiseRejectionEvent) => {
+      const why = e.reason;
+      if (!why?.data || !why.message) return;
+      e.preventDefault();
+      setNotices((n) => (n.some((x) => x.message === why.message) ? n : [...n, { id: `refused-${Date.now()}`, level: 'error', message: why.message }]));
+    };
+    window.addEventListener('unhandledrejection', said);
+    return () => window.removeEventListener('unhandledrejection', said);
+  }, []);
+
+  const openConversation = async (id: string | null, pushHistory = true, place: AppMode = mode) => {
     setActiveView('chat');
     if (voiceOn()) interrupt();
     stopSpeaking();
@@ -605,11 +649,26 @@ export function App() {
     if (!id) {
       if (!keepsHistory()) setTemporary(true);
       setMessages([]);
+      // A new conversation starts from the settings of the user, not from what the last one was given.
+      const assistant = settingsRef.current?.assistant;
+      const model = assistant?.defaultModel && models.some((m) => m.fullId === assistant.defaultModel) ? assistant.defaultModel : selectedModel;
+      setSelectedModel(model);
+      setReasoningEffort(keptEffort(model));
+      setExecutionMode(assistant?.executionMode || 'Auto');
+      appStore.set({ limits: NO_LIMITS, regime: '', regimeUsed: null, folderAsk: null, kind: '', verify: false, folder: usualFolder(place) });
+      setPanel(true);
+      setTerminal(false);
     } else {
-      const res = await api.getConversation(id);
+      const res = await api.getConversation(id).catch((e) => {
+        // Deleted since, from the activity or another device: said, and a new one is opened instead of an empty screen.
+        if (viewRef.current === thisView) void openConversation(null, false);
+        throw e;
+      });
       // The user may have opened something else while this was loading.
       if (viewRef.current !== thisView) return;
       setMessages(res.conversation.messages || []);
+      const kept = res.conversation.settings;
+      appStore.set({ verify: Boolean(kept?.verify), folder: kept?.folder || null, folderAsk: null, kind: '', limits: kept?.limits || NO_LIMITS, regime: kept?.regime || '', regimeUsed: [...(res.conversation.messages || [])].reverse().find((m: Message) => m.meta?.regime)?.meta.regime || null });
       setImportedFrom(res.conversation.imported || null);
       if (res.conversation.mode) setMode(res.conversation.mode);
       if (res.conversation.project_id !== undefined) setSelectedProjectId(res.conversation.project_id);
@@ -619,7 +678,14 @@ export function App() {
         setSelectedModel(model);
         setReasoningEffort(levelOf(res.conversation.reasoning_effort) || own.reasoning || keptEffort(model));
         setExecutionMode(own.execution_mode);
-      } else setReasoningEffort(levelOf(res.conversation.reasoning_effort) || keptEffort(selectedModel));
+      } else {
+        const { model, reasoning_effort: level, execution_mode: execution } = res.conversation;
+        // Kept even when it cannot be used now: another one is never taken in its place without a word.
+        const own = model || settingsRef.current?.assistant?.defaultModel || selectedModel;
+        setSelectedModel(own);
+        setReasoningEffort(level === 'auto' ? '' : levelOf(level) || keptEffort(own));
+        setExecutionMode(execution || 'Auto');
+      }
     }
     if (pushHistory) {
       const nextHist = history.slice(0, historyIdx + 1);
@@ -629,6 +695,11 @@ export function App() {
     }
   };
 
+  /** Messages written while an answer was being given, in the order they were written. */
+  type Waiting = { id: string; text: string; files: Attachment[]; skills: string[]; eyes?: string; view: number; convId: string | null; state: 'waiting' | 'next' | 'held' };
+  const [waiting, setWaiting] = useState<Waiting[]>([]);
+  const shownLong = (activeConvId && longWork[activeConvId]) || NO_LONG_WORK;
+  useEffect(() => appStore.set({ longWork: shownLong }), [shownLong]);
   const handleSendRef = useRef<(...args: Parameters<typeof handleSend>) => Promise<void>>(async () => {});
   const handleSend = async (text: string, attachments: Attachment[], explicitSkillIds: string[], convIdOverride?: string | null, replace?: Message, eyes?: string) => {
     // Sent just after opening, on a slow computer: the chosen model, and whether the chat is kept, are not known yet.
@@ -637,8 +708,16 @@ export function App() {
       if (settingsRef.current) return handleSendRef.current(text, attachments, explicitSkillIds, convIdOverride, replace, eyes);
     }
     const targetConvId = convIdOverride !== undefined ? convIdOverride : activeConvIdRef.current;
-    // Already answering in this conversation: the composer is in "stop" mode, ignore.
-    if (Object.values(streams).some((s) => (targetConvId ? s.convId === targetConvId : s.view === viewRef.current))) return;
+    // Already answering in this conversation: the model reads it at its next step, or it is asked right after.
+    const going = Object.values(streams).find((s) => (targetConvId ? s.convId === targetConvId : s.view === viewRef.current));
+    if (going) {
+      if (replace || convIdOverride !== undefined) return;
+      const id = crypto.randomUUID();
+      setWaiting((prev) => [...prev, { id, text, files: attachments, skills: explicitSkillIds, eyes, view: going.view, convId: going.convId, state: 'waiting' }]);
+      // With a file or a skill it is a question of its own. Refused: the answer is just over.
+      if (going.convId && !attachments.length && !explicitSkillIds.length && !temporaryRef.current) api.addToAnswer(going.convId, id, text).catch(() => {});
+      return;
+    }
     setActiveView('chat');
 
     // In a voice conversation, what reads the answer is already waiting for it.
@@ -649,7 +728,7 @@ export function App() {
 
     const key = `s_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     const controller = new AbortController();
-    const live: LiveStream = { view: viewRef.current, convId: targetConvId, text: '', thinking: '', tools: [], skills: [], controller };
+    const live: LiveStream = { view: viewRef.current, convId: targetConvId, text: '', thinking: '', tools: [], steps: [], skills: [], controller };
     const patch = (f: (s: LiveStream) => Partial<LiveStream>) =>
       setStreams((prev) => {
         if (!prev[key]) return prev;
@@ -689,6 +768,7 @@ export function App() {
     });
 
     let said = '';
+    let ended = false;
     try {
       // A temporary chat leaves nothing on the disk.
       const files = isTemporary ? attachments : await keepOriginals(attachments, controller.signal);
@@ -705,6 +785,11 @@ export function App() {
           explicitSkillIds,
           attachments: files,
           eyes,
+          limits: appStore.get().limits,
+          regime: appStore.get().regime,
+          folder: appStore.get().folder,
+          kind: appStore.get().kind || undefined,
+          verify: appStore.get().verify,
           ...(isTemporary
             ? { temporary: true, history: kept.filter((m) => !m.id.startsWith('err_')).map(({ role, content, attachments }) => ({ role, content, attachments })) }
             : { replaceFrom: replace && !replace.id.startsWith('temp_') ? replace.id : undefined }),
@@ -714,6 +799,10 @@ export function App() {
             const stillHere = isViewing(live);
             if (stillHere) setMessages((prev) => prev.map((m) => (m.id === optimisticUser.id ? { ...m, id: ev.messageId, attachments: files } : m)));
             live.convId = ev.conversationId;
+            if (stillHere) {
+              appStore.set({ regimeUsed: ev.regime || null, kind: '' });
+              if (JSON.stringify(ev.folder || null) !== JSON.stringify(appStore.get().folder)) openFolder(ev.folder || null);
+            }
             patch(() => ({ convId: ev.conversationId, skills: ev.matchedSkills || [] }));
             if (stillHere && !activeConvIdRef.current) {
               activeConvIdRef.current = ev.conversationId;
@@ -723,6 +812,17 @@ export function App() {
               .listConversations()
               .then((r) => setConversations(r.conversations))
               .catch(() => {});
+          } else if (ev.type === 'taken') {
+            setWaiting((prev) => prev.filter((w) => w.id !== ev.message.id));
+            addIfViewing(ev.message);
+          } else if (ev.type === 'started') {
+            // Named at once: a question can come before the answer starts.
+            live.convId = ev.conversationId || live.convId;
+            patch(() => ({ convId: live.convId }));
+          } else if (ev.type === 'folder_request') {
+            if (isViewing(live)) appStore.set({ folderAsk: { path: ev.path, id: ev.id } });
+          } else if (ev.type === 'folder_answer') {
+            if (appStore.get().folderAsk?.id === ev.id) appStore.set({ folderAsk: null });
           } else if (ev.type === 'media') {
             patch((s) => ({ media: { ...ev, errors: [...(s.media?.errors || []), ...(ev.error ? [{ name: ev.name, why: ev.error }] : [])] } }));
             // Kept with the message at once: stopped now, it goes on from there.
@@ -741,13 +841,18 @@ export function App() {
           } else if (ev.type === 'thinking') {
             // Reasoning models (Qwen, DeepSeek…) think before answering: show it live,
             // otherwise the answer looks stuck. Only the last 20 000 characters are kept.
-            patch((s) => ({ thinking: (s.thinking + ev.content).slice(-20000) }));
+            patch((s) => {
+              const last = s.steps.at(-1);
+              return { thinking: (s.thinking + ev.content).slice(-20000), steps: last?.think !== undefined ? [...s.steps.slice(0, -1), { think: last.think + ev.content }] : [...s.steps, { think: ev.content }] };
+            });
           } else if (ev.type === 'tool_start') {
-            patch((s) => ({ tools: [...s.tools, { id: ev.id, name: ev.name, args: ev.args, output: '' }] }));
+            patch((s) => ({ tools: [...s.tools, { id: ev.id, name: ev.name, args: ev.args, output: '' }], steps: [...s.steps, { tool: ev.id }] }));
           } else if (ev.type === 'tool_result') {
-            patch((s) => ({ tools: s.tools.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError, ms: ev.ms, asked: ev.asked, retry: ev.retry, guard: ev.guard } : t)) }));
+            patch((s) => ({ tools: s.tools.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError, ms: ev.ms, asked: ev.asked, retry: ev.retry, guard: ev.guard, view: ev.view } : t)) }));
           } else if (ev.type === 'done') {
+            ended = true;
             addIfViewing(ev.message);
+            if (isViewing(live) && ev.message.meta?.regime?.trouble) appStore.set({ regimeUsed: { ...appStore.get().regimeUsed!, trouble: ev.message.meta.regime.trouble } });
             if (voiceOn() && isViewing(live)) voiceDone(ev.message.content);
             else if (isAutoRead() && isViewing(live)) speak(ev.message.id, ev.message.content).catch((e) => notify(e.message, 'error'));
             notify(tx('Réponse prête.', 'Answer ready.'), 'done', true);
@@ -758,7 +863,6 @@ export function App() {
             }
             api.listConversations().then((r) => setConversations(r.conversations));
             api.getUsage().then((u) => {
-              setUsage(u);
               appStore.set({ usage: u });
             });
           } else if (ev.type === 'error') {
@@ -778,9 +882,38 @@ export function App() {
         const { [key]: _done, ...rest } = prev;
         return rest;
       });
+      // What the model did not read: asked now. Stopped, failed, or elsewhere on the screen: the user says when.
+      const next = ended && isViewing(live) ? 'next' : 'held';
+      setWaiting((prev) => prev.map((w) => (w.state === 'waiting' && (w.view === live.view || (w.convId && w.convId === live.convId)) ? { ...w, convId: live.convId, state: next } : w)));
     }
   };
   handleSendRef.current = handleSend;
+
+  const mine = waiting.filter((w) => w.view === view || (w.convId !== null && w.convId === activeConvId));
+  const shownWaiting = JSON.stringify(mine.map((w) => ({ id: w.id, text: w.text || w.files.map((f) => f.name).join(', '), held: w.state === 'held' })));
+  useEffect(() => appStore.set({ waiting: JSON.parse(shownWaiting) }), [shownWaiting]);
+  const sendWaiting = (list: Waiting[]) => {
+    setWaiting((prev) => prev.filter((w) => !list.includes(w)));
+    void handleSendRef.current(list.map((w) => w.text).filter(Boolean).join('\n\n'), list.flatMap((w) => w.files), [...new Set(list.flatMap((w) => w.skills))], undefined, undefined, list.find((w) => w.eyes)?.eyes);
+  };
+  const ready = !isStreaming && mine.some((w) => w.state === 'next');
+  const waitingRef = useRef({ mine, sendWaiting });
+  waitingRef.current = { mine, sendWaiting };
+  useEffect(() => {
+    if (ready) waitingRef.current.sendWaiting(waitingRef.current.mine);
+  }, [ready]);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { id, send } = (e as CustomEvent).detail;
+      const w = waitingRef.current.mine.find((x) => x.id === id);
+      if (!w) return;
+      if (send) return waitingRef.current.sendWaiting(waitingRef.current.mine);
+      setWaiting((prev) => prev.filter((x) => x.id !== id));
+      if (w.convId && w.state === 'waiting') api.addToAnswer(w.convId, id).catch(() => {});
+    };
+    window.addEventListener('openlab:waiting', on);
+    return () => window.removeEventListener('openlab:waiting', on);
+  }, []);
 
   // Built-in contribution of the `sidebar.footer` slot (hideable through layout.json).
   const updateSettingRef = useRef<typeof handleUpdateSetting>(null as any);
@@ -835,6 +968,9 @@ export function App() {
     // Only when the setting changes: the user can open a saved chat meanwhile.
   }, [settings?.privacy?.storeHistoryLocally]);
 
+  useEffect(() => appStore.set({ inFolder: mode === 'code' || inFolder }), [mode, inFolder]);
+  /** Questions of the conversations in progress: each one is shown in its own, and only told of elsewhere. */
+  const asks = approvals.filter((a) => !a.runId);
   const activeConv = conversations.find((c) => c.id === activeConvId);
   const activeAgent = (activeConv?.agent_id && agents.find((a) => a.id === activeConv.agent_id)) || null;
   // What is on the screen is read, unless the user is elsewhere.
@@ -917,10 +1053,7 @@ export function App() {
   // The window of a file leads to where it comes from, or takes it to a chat with a request.
   placesRef.current = {
     go: (kind, id) => {
-      if (kind === 'study') {
-        setStudyPlace({ id });
-        setActiveView('studies');
-      } else if (kind === 'project') openProject(id);
+      if (kind === 'project') openProject(id);
       else void openConversation(id);
     },
     ask: async (file, text) => {
@@ -950,7 +1083,6 @@ export function App() {
     ...projects.map((p): Command => ({ id: `project-${p.id}`, label: p.name, words: `projet project ${p.goal}`, icon: <ProjectIcon color={p.color} />, group: tx('Vos projets', 'Your projects'), run: () => openProject(p.id) })),
     ...agents.map((a): Command => ({ id: `agent-${a.id}`, label: a.name, words: 'agent', icon: <AgentAvatar agent={a} size={16} dot={false} />, group: tx('Vos agents', 'Your agents'), run: () => openConversation(a.conversation_id) })),
     toView('agents', 'Agents', <Bot className="w-4 h-4" />, keys.agents),
-    toView('studies', tx('Études', 'Studies'), <ChartNoAxesColumn className="w-4 h-4" />),
     toView('activity', tx('Activité', 'Activity'), <Inbox className="w-4 h-4" />, keys.activity),
     toView('projects', tx('Projets', 'Projects'), <FolderKanban className="w-4 h-4" />),
     toView('tasks', tx('Tâches', 'Tasks'), <Clock className="w-4 h-4" />),
@@ -988,13 +1120,14 @@ export function App() {
         onOpenProject={openProject}
         onNewProject={newProject}
         onNewAgent={newAgent}
-        engine={{ connected: wsConnected, paused, running, model: currentModel?.name || '', isLocal: currentModel?.isLocal !== false, localOnly: settings?.privacy?.localOnlyMode === true }}
+        engine={{ connected: wsConnected, paused, running, model: currentModel?.name || (selectedModel && missingModel(selectedModel, providerStatus).name) || '', isLocal: currentModel?.isLocal ?? missingModel(selectedModel, providerStatus).isLocal, localOnly: settings?.privacy?.localOnlyMode === true }}
         onTogglePause={togglePause}
         conversations={conversations}
         activityCount={approvals.filter((a) => a.runId).length + proposed + attention}
         activeConversationId={activeConvId}
+        busy={{ asks: asks.map((a) => a.conversationId || ''), running: Object.values(streams).map((s) => s.convId || '') }}
         onSelectConversation={(id) => openConversation(id)}
-        onNewChat={() => openConversation(null)}
+        onNewChat={(folder) => void openConversation(null).then(() => folder && appStore.set({ folderAsk: { path: folder } }))}
         onDeleteConversation={async (id) => {
           const agent = agents.find((a) => a.conversation_id === id);
           if (agent && !window.confirm(tx(`Effacer votre conversation avec « ${agent.name} » ? L’agent reste, avec sa mémoire et ses tâches.`, `Erase your chat with “${agent.name}”? The agent stays, with its memory and tasks.`))) return;
@@ -1068,19 +1201,6 @@ export function App() {
         <Notices notices={notices} />
 
         <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* Code Mode Explorer Sidebar */}
-          {activeView === 'chat' && mode === 'code' && (
-            <CodeModeView
-              activeFolder={settings?.codeWorkspace?.activeFolder || ''}
-              onChangeFolder={(folder) => settings && handleUpdateSetting('codeWorkspace', { ...settings.codeWorkspace, activeFolder: folder })}
-              pendingDiffs={pendingDiffs}
-              onResolveDiff={async (id, approved) => {
-                if (approved) await api.approveDiff(id);
-                else await api.rejectDiff(id);
-              }}
-            />
-          )}
-
           {/* Active View */}
           {activeView === 'chat' && (
             <div className="flex-1 flex flex-col min-w-0 min-h-0">
@@ -1114,6 +1234,7 @@ export function App() {
               <div className="flex-1 flex min-h-0 min-w-0">
                 {messages.length === 0 && !isStreaming && !activeAgent ? (
                   <WelcomeView
+                    code={mode === 'code'}
                     nickname={settings?.profile?.nickname || ''}
                     onSend={(text, files, ids, eyes) => void handleSend(text, files, ids, undefined, undefined, eyes)}
                     isStreaming={isStreaming}
@@ -1123,7 +1244,7 @@ export function App() {
                     reasoningEffort={reasoningEffort}
                     onChangeEffort={chooseEffort}
                     executionMode={executionMode}
-                    onChangeExecutionMode={setExecutionMode}
+                    onChangeExecutionMode={chooseExecutionMode}
                     projects={projects}
                     selectedProjectId={selectedProjectId}
                     onSelectProject={setSelectedProjectId}
@@ -1131,12 +1252,26 @@ export function App() {
                   />
                 ) : (
                   <ChatView
+                    asks={
+                      <>
+                        <FolderCard />
+                        <RegimeNotice
+                          onRemember={(model, regime) => {
+                            const assistant = settingsRef.current?.assistant;
+                            if (assistant) handleUpdateSetting('assistant', { ...assistant, regimeByModel: { ...assistant.regimeByModel, [model]: regime } });
+                          }}
+                        />
+                        <ToolApprovals approvals={asks.filter((a) => a.conversationId === (activeStream?.convId || activeConvId))} onResolved={(id) => setApprovals((prev) => prev.filter((a) => a.id !== id))} />
+                      </>
+                    }
                     conversationId={activeStream?.convId || activeConvId}
                     agent={activeAgent}
                     messages={messages}
                     streamingText={streamingText}
                     streamingThinking={streamingThinking}
                     streamingTools={streamingTools}
+                    streamingSteps={streamingSteps}
+                    code={mode === 'code'}
                     media={activeStream?.media}
                     matchedSkills={matchedSkills}
                     isStreaming={isStreaming}
@@ -1154,7 +1289,7 @@ export function App() {
                     reasoningEffort={reasoningEffort}
                     onChangeEffort={chooseEffort}
                     executionMode={executionMode}
-                    onChangeExecutionMode={setExecutionMode}
+                    onChangeExecutionMode={chooseExecutionMode}
                     projects={projects}
                     selectedProjectId={selectedProjectId}
                     onSelectProject={(pid) => {
@@ -1166,7 +1301,7 @@ export function App() {
                   />
                 )}
               </div>
-              {mode === 'code' && !activeAgent && <TerminalPanel folder={settings?.codeWorkspace?.activeFolder || ''} />}
+              {terminal && activeConvId && !activeAgent && <TerminalPanel key={activeConvId} conversationId={activeConvId} onClose={() => setTerminal(false)} />}
             </div>
           )}
 
@@ -1226,10 +1361,6 @@ export function App() {
               onOpenArtifact={setActiveArtifact}
               onOpenConversation={(id) => openConversation(id)}
               onOpenTasks={() => setActiveView('tasks')}
-              onOpenStudy={(place) => {
-                setStudyPlace(place);
-                setActiveView('studies');
-              }}
               onRefresh={setProjects}
               onStartChat={(pid, text) => {
                 setSelectedProjectId(pid);
@@ -1255,21 +1386,6 @@ export function App() {
             />
           )}
 
-          {activeView === 'studies' && (
-            <StudiesView
-              place={studyPlace}
-              onPlace={setStudyPlace}
-              agents={agents}
-              models={models}
-              projects={projects}
-              onTask={(d) => {
-                setTasksTab('tasks');
-                setTaskDraft(d);
-                setActiveView('tasks');
-              }}
-            />
-          )}
-
           {activeView === 'tasks' && (
             <Screen title={tx('Tâches', 'Tasks')} width="max-w-5xl" testId="tasks">
               <Tabs
@@ -1282,7 +1398,7 @@ export function App() {
                 ]}
               />
               {tasksTab === 'tasks' ? (
-                <TasksView draft={taskDraft} onDraft={() => setTaskDraft(null)} tasks={tasks} agents={agents} projects={projects} models={models} skills={skills} proactivity={settings?.proactivity} locks={Boolean(accountStatus?.enabled)} onRefresh={setTasks} onOpenConversation={(id) => openConversation(id)} />
+                <TasksView tasks={tasks} agents={agents} projects={projects} models={models} skills={skills} proactivity={settings?.proactivity} locks={Boolean(accountStatus?.enabled)} onRefresh={setTasks} onOpenConversation={(id) => openConversation(id)} />
               ) : (
                 <WatchPanel projects={projects} version={sourcesVersion} />
               )}
@@ -1344,6 +1460,10 @@ export function App() {
             />
           )}
 
+          {activeView === 'chat' && inFolder && activeConvId && panel && !activeAgent && !activeArtifact && (
+            <CodePanel conversationId={activeConvId} tools={[...messages.flatMap((m) => m.tool_calls || []), ...streamingTools]} busy={isStreaming} onClose={() => setPanel(false)} onTerminal={() => setTerminal(!terminal)} />
+          )}
+
           {/* Right Artifact Panel */}
           {activeArtifact && (
             <ArtifactPanel
@@ -1379,7 +1499,6 @@ export function App() {
       </div>
 
       <ImportChats open={importOpen} onClose={() => setImportOpen(false)} onOpenMemory={() => setActiveView('goals')} />
-      <ToolApprovals approvals={approvals.filter((a) => !a.runId)} onResolved={(id) => setApprovals((prev) => prev.filter((a) => a.id !== id))} />
 
       {/* Plugins run only in the desktop window, never on a paired device. */}
       {typeof window !== 'undefined' && (window as any).electronAPI && <PluginHost />}

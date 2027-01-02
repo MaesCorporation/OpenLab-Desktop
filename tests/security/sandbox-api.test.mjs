@@ -75,7 +75,7 @@ describe('a program in a chat', () => {
   it('a new host is asked for by name, and refusing runs nothing', async (ctx) => {
     const { srv, api } = await start(once({ language: 'javascript', code: CSV, hosts: ['exemple.fr'] }));
     if (!(await srv.sandbox.check()).ok) return ctx.skip();
-    const sent = api('POST', '/api/chat/send', { content: 'va', model: 'fake:m' });
+    const sent = api('POST', '/api/chat/send', { content: 'va', model: 'fake:m', executionMode: 'Demander' });
     const ask = await waitAsk(api);
     expect(ask).toMatchObject({ tool: 'sandbox_run', args: { hosts: ['exemple.fr'], _risk: { what: 'laisser cette boîte joindre exemple.fr' } } });
     await api('POST', `/api/tools/approvals/${ask.id}`, { decision: 'deny' });
@@ -92,7 +92,7 @@ describe('a program in a chat', () => {
         : 'Fini.'
     );
     if (!(await srv.sandbox.check()).ok) return ctx.skip();
-    const sent = api('POST', '/api/chat/send', { content: 'va', model: 'fake:m' });
+    const sent = api('POST', '/api/chat/send', { content: 'va', model: 'fake:m', executionMode: 'Demander' });
     await api('POST', `/api/tools/approvals/${(await waitAsk(api)).id}`, { decision: 'deny' });
     await sent; // would wait for ever on a second question
     const calls = last(srv).messages.at(-1).tool_calls;
@@ -104,7 +104,7 @@ describe('a program in a chat', () => {
   it('without a box on this system, the very program is asked for, each time, and never for good', async () => {
     const { srv, api } = await start(once({ language: 'javascript', code: CSV }), { sandboxOptions: closed });
     srv.db.setSetting('toolPermissions', { sandbox_run: 'always' });
-    const sent = api('POST', '/api/chat/send', { content: 'va', model: 'fake:m' });
+    const sent = api('POST', '/api/chat/send', { content: 'va', model: 'fake:m', executionMode: 'Demander' });
     const ask = await waitAsk(api);
     expect(ask.args._risk.what).toContain('SANS bac à sable');
     expect((await api('POST', `/api/tools/approvals/${ask.id}`, { decision: 'allow', grant: { breadth: 'exact', scope: 'global' } })).status_code).toBe(400);
@@ -122,10 +122,10 @@ describe('a program in a chat', () => {
     const s = await api('POST', '/api/sandbox/settings', {
       enabled: false,
       hosts: ['https://exemple.fr/x', '10.0.0.1'],
-      limits: { seconds: 99999, memoryMb: 1024 },
+      limits: { seconds: 9_999_999, memoryMb: 1024 },
       autre: 1,
     });
-    expect(s.settings).toMatchObject({ enabled: false, hosts: ['exemple.fr'], registries: false, limits: { seconds: 120, memoryMb: 1024 } });
+    expect(s.settings).toMatchObject({ enabled: false, hosts: ['exemple.fr'], registries: false, limits: { seconds: 600, memoryMb: 1024 } });
     await api('POST', '/api/chat/send', { content: 'va', model: 'fake:m' });
     expect(toolsOf(model.seen[0])).not.toContain('sandbox_run');
   }, 60_000);

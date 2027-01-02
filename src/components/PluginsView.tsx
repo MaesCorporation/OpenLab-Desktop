@@ -70,7 +70,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
         {/* MCP SERVERS TAB */}
         {subTab === 'mcp' && (
           <div className="space-y-4">
-            <McpCatalog onAdded={onUpdateMCP} />
+            <McpCatalog servers={mcpServers} onAdded={onUpdateMCP} />
             <details data-testid="mcp-advanced">
               <summary className="min-h-6 text-xs font-medium text-[var(--text-secondary)] cursor-pointer">{tx('Options avancées : ajouter à la main, importer mcp_config.json', 'Advanced options: add by hand, import mcp_config.json')}</summary>
             <div className="flex items-center gap-2 mt-2">

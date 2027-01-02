@@ -26,8 +26,8 @@ const fileSize = (file) => {
   }
 };
 
-async function hashFile(file, signal) {
-  const hash = crypto.createHash('sha256');
+async function hashFile(file, signal, kind) {
+  const hash = crypto.createHash(kind);
   for await (const chunk of fs.createReadStream(file, { highWaterMark: 4 << 20, signal })) hash.update(chunk);
   return hash.digest('hex');
 }
@@ -85,11 +85,11 @@ async function transfer({ url, part, size, signal, onProgress, fetchImpl, stallM
 }
 
 /**
- * @param {{url:string, dest:string, size:number, sha256:string, signal:AbortSignal, onProgress?:(received:number)=>void,
+ * @param {{url:string, dest:string, size:number, sha256?:string, sha512?:string, signal:AbortSignal, onProgress?:(received:number)=>void,
  *   onVerify?:()=>void, fetchImpl?:typeof fetch, retries?:number, retryDelayMs?:number, stallMs?:number}} opts
  *   `retries`: attempts in a row without receiving a single new byte.
  */
-export async function downloadFile({ url, dest, size, sha256, signal, onProgress = () => {}, onVerify = () => {}, fetchImpl = fetch, retries = 6, retryDelayMs = 1000, stallMs = 60_000 }) {
+export async function downloadFile({ url, dest, size, sha256 = '', sha512 = '', signal, onProgress = () => {}, onVerify = () => {}, fetchImpl = fetch, retries = 6, retryDelayMs = 1000, stallMs = 60_000 }) {
   const part = `${dest}.part`;
   if (fileSize(part) > size) fs.rmSync(part, { force: true });
   for (let failures = 0; fileSize(part) < size; ) {
@@ -118,7 +118,8 @@ export async function downloadFile({ url, dest, size, sha256, signal, onProgress
     await sleep(Math.min(retryDelayMs * 2 ** failures, 30_000), signal);
   }
   onVerify();
-  if ((await hashFile(part, signal)) !== sha256) {
+  // One of the two is always given: nothing is kept without it.
+  if ((await hashFile(part, signal, sha512 ? 'sha512' : 'sha256')) !== (sha512 || sha256)) {
     fs.rmSync(part, { force: true });
     throw new Error(
       tr('Fichier refusé : son empreinte ne correspond pas à celle attendue. Relancez le téléchargement.', 'File refused: its checksum does not match the expected one. Start the download again.')

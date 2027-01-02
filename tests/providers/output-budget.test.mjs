@@ -21,6 +21,8 @@ describe('output budget', () => {
     expect(await make(null)._outputBudget(p('openrouter'), 'm', 0)).toBe(0);
     expect(await make(128000)._outputBudget(p('anthropic'), 'm', 0)).toBe(128000);
     expect(await make(null)._outputBudget(p('anthropic'), 'm', 0)).toBe(32000);
+    // DeepSeek stops at 8K on its own when nothing is said.
+    expect(await make(393216)._outputBudget({ ...p('openai-compat'), base_url: 'https://api.deepseek.com/v1' }, 'deepseek-v4-pro', 0)).toBe(393216);
   });
   it('a user limit is kept, but never above the model maximum', async () => {
     expect(await make(null)._outputBudget(p('ollama'), 'm', 8192)).toBe(8192);
@@ -41,4 +43,11 @@ describe('output budget', () => {
     expect(await svc.maxOutput(anth, 'claude-x')).toBe(128000);
     expect(calls).toEqual([['https://api.anthropic.example/v1/models/claude-x', 'sk-test']]);
   });
+});
+
+it('DeepSeek: the maximum its own list gives, and a safe one when the list does not answer', async () => {
+  const ds = { ...p('openai-compat'), base_url: 'https://api.deepseek.com/v1' };
+  const list = async () => Response.json({ data: [{ id: 'deepseek-v4-pro', max_output_tokens: 393216 }] });
+  expect(await new PricingService(db, { fetchImpl: list }).maxOutput(ds, 'deepseek-v4-pro')).toBe(393216);
+  expect(await new PricingService(db, { fetchImpl: async () => { throw new Error('offline'); } }).maxOutput(ds, 'deepseek-v4-pro')).toBe(65536);
 });

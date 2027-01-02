@@ -29,11 +29,16 @@ describe.skipIf(!binary)('sandbox', () => {
     await app.ev("document.querySelector('textarea').focus(); true");
     await app.key('Enter');
   };
+  /** The programs are in the trace of the answer, folded: opened as a user would. */
+  const unfold = () =>
+    app.ev(`[...document.querySelectorAll('[data-testid=thinking-block] > button[aria-expanded=false]')].forEach((b) => b.click()); setTimeout(() => document.querySelectorAll('[data-testid=trace-action] > div > details').forEach((d) => (d.open = true)), 50); true`);
   const says = (t) => until(() => app.ev(`document.body.innerText.includes(${JSON.stringify(t)})`), t, 60_000);
   const audit = async ({ busy = false } = {}) => {
-    // While a question waits, the small wheel keeps turning.
-    if (busy) await sleep(600);
-    else await until(() => app.ev(SETTLED), 'colours settled', 10_000);
+    // While a question waits, the wheel keeps turning and « Réflexion… » keeps pulsing: read at full strength, not halfway.
+    if (busy) {
+      await sleep(600);
+      await app.ev("document.getAnimations().filter((a) => a.effect?.getTiming().iterations === Infinity).forEach((a) => (a.pause(), (a.currentTime = 0))); true");
+    } else await until(() => app.ev(SETTLED), 'colours settled', 10_000);
     expect((await app.ev(AUDIT)).filter((l) => !l.startsWith('0 main headings'))).toEqual([]);
   };
   const program = (code, more) => toolCall('sandbox_run', { language: 'javascript', code, ...more });
@@ -80,6 +85,7 @@ describe.skipIf(!binary)('sandbox', () => {
   it('a program runs without a question, cannot write outside, and its file is kept', async () => {
     await send('Fais le total des ventes');
     await says('Le total est 42');
+    await unfold();
     await until(async () => /^Terminé · .+ · Boîte fermée par /.test(await last('[data-testid=sandbox-status]')), 'the card of the program', 20_000);
     // The file is with the answer, in the conversation; the card only names it.
     await until(async () => /ventes\.csv[\s\S]*octets/.test(await last('[data-testid=made-file]')), 'the file of the program', 15_000);
@@ -100,12 +106,24 @@ describe.skipIf(!binary)('sandbox', () => {
   }, 120_000);
 
   it('Python and the Word library come with the application: nothing to install, no network', async () => {
+    // Opened as soon as it folds, when the answer begins: finished, the answer is drawn again, and the detail stays open.
+    await app.ev(`(() => {
+      const blocks = () => [...document.querySelectorAll('[data-testid=thinking-block] > button')];
+      const before = blocks().length;
+      new MutationObserver((_, o) => {
+        const b = blocks();
+        if (b.length <= before || b.at(-1).getAttribute('aria-expanded') !== 'false') return;
+        o.disconnect();
+        b.at(-1).click();
+      }).observe(document.body, { childList: true, subtree: true, attributes: true });
+      return true;
+    })()`);
     await send('Écris un document Word');
     await says('Le document est prêt.');
     // The card of this answer loads its run after the text is there: until then, the last one is the card before.
     await until(
       async () => {
-        await app.ev(`[...document.querySelectorAll('${CARD} details')].forEach((d) => (d.open = true)); true`);
+        await app.ev(`[...document.querySelectorAll('[data-testid=trace-action] > div > details, ${CARD} details')].forEach((d) => (d.open = true)); true`);
         return /^4 775,14 € · python de l’application$/m.test(await last(CARD));
       },
       'the card of this answer',
@@ -116,37 +134,46 @@ describe.skipIf(!binary)('sandbox', () => {
   }, 180_000);
 
   it('a site is asked for by name, and can be refused', async () => {
+    // In Auto nothing is asked: this is the mode that asks.
+    await click('[data-testid=composer-mode]');
+    await click('[data-mode=Demander]');
     await send('Lis ce site');
     await says('Laisser cette boîte joindre api.exemple.fr');
+    await app.ev("document.querySelector('[data-testid=approval] details').open = true; true");
     expect(await app.ev('document.body.innerText')).toContain('Le programme reste dans sa boîte');
-    expect(await last('[data-testid=sandbox-limits]')).toContain('120 secondes');
+    expect(await last('[data-testid=sandbox-limits]')).toContain('600 secondes');
     expect(await app.ev('document.body.innerText')).not.toContain('Autoriser aussi la suite');
     await audit({ busy: true });
     await app.shot2('d3-accord-site');
     await app.mustClick('Refuser');
     await says('Je n’ai pas pu lire ce site.');
+    await click('[data-testid=composer-mode]');
+    await click('[data-mode=Auto]');
     expect((await app.api('/api/sandbox/runs')).runs).toHaveLength(2);
   }, 120_000);
 
   it('is seen while it runs, and stopped by the user', async () => {
     await send('Calcule longtemps');
     await until(
-      () => app.ev(`!!document.querySelector('${CARD}[data-status=running]') && [...document.querySelectorAll('${CARD}')].at(-1).innerText.includes('encore')`),
+      async () => (await unfold()) && app.ev(`!!document.querySelector('${CARD}[data-status=running]') && [...document.querySelectorAll('${CARD}')].at(-1).innerText.includes('encore')`),
       'live output',
       60_000
     );
     await app.shot2('d3-en-direct');
     await click('[data-testid=sandbox-stop]');
     await says('Le calcul a été arrêté.');
+    await unfold();
+    await sleep(300);
     expect(await last('[data-testid=sandbox-status]')).toContain('Arrêté à votre demande.');
   }, 120_000);
 
   it('the error of a program that was corrected is folded, never hidden', async () => {
     await send('Un programme qui rate');
-    await until(async () => (await app.ev(`[...document.querySelectorAll('${CARD}')].slice(-2).map((c) => c.dataset.status).join()`)) === 'failed,succeeded', 'two programs', 30_000);
+    await until(async () => (await unfold()) && (await app.ev(`[...document.querySelectorAll('${CARD}')].slice(-2).map((c) => c.dataset.status).join()`)) === 'failed,succeeded', 'two programs', 30_000);
     const cards = `[...document.querySelectorAll('${CARD}')].slice(-2)`;
     await until(() => app.ev(`!${cards}[0].querySelector('details').open`), 'folded', 5000);
-    expect(await app.ev(`${cards}[0].querySelector('[data-testid=sandbox-status]').innerText`)).toMatch(/^Terminé avec une erreur/);
+    // Its row in the trace opens a moment after the click: a text inside a closed row reads as nothing.
+    await until(async () => (await app.ev(`${cards}[0].querySelector('[data-testid=sandbox-status]').innerText`)).startsWith('Terminé avec une erreur'), 'the error is told', 5000);
     expect(await app.ev(`${cards}[0].textContent`)).toContain('première erreur');
   }, 90_000);
 

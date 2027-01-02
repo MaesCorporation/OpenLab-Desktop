@@ -16,6 +16,7 @@ import { ModelRunner } from './runner.mjs';
 import { detectHardware } from './hardware.mjs';
 import { fitOf, pickModels, sightOf, weightOf as totalSize } from './fit.mjs';
 import { readGguf } from './gguf.mjs';
+import { NO_HURRY } from '../ai/patience.mjs';
 import { fromTemplate } from '../ai/reasoning.mjs';
 import { tr } from '../i18n.mjs';
 
@@ -247,7 +248,9 @@ export class LocalEngine {
   // --- Hugging Face ---
 
   async _hf(pathname) {
-    const res = await this.fetch(`${HF}/api/${pathname}`, { signal: AbortSignal.timeout(15_000) });
+    const res = await this.fetch(`${HF}/api/${pathname}`, { signal: AbortSignal.timeout(15_000) }).catch(() => {
+      throw bad(502, tr('Hugging Face ne répond pas : vérifiez votre connexion à Internet.', 'Hugging Face does not answer: check your Internet connection.'));
+    });
     if (res.status === 401 || res.status === 403 || res.status === 404) throw bad(404, tr('Modèle introuvable ou réservé aux comptes autorisés.', 'Model not found, or restricted to authorised accounts.'));
     if (!res.ok) throw bad(502, tr(`Hugging Face a répondu HTTP ${res.status}.`, `Hugging Face answered HTTP ${res.status}.`));
     return res.json();
@@ -466,7 +469,7 @@ export class LocalEngine {
         const form = new FormData();
         form.append('model', id);
         form.append('file', new Blob([part], { type: 'audio/wav' }), 'audio.wav');
-        const res = await fetch(`${s.base_url}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${s.api_key}` }, body: form, signal });
+        const res = await fetch(`${s.base_url}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${s.api_key}` }, body: form, signal, ...NO_HURRY });
         if (!res.ok) throw bad(502, tr('La transcription a échoué.', 'Transcription failed.'));
         texts.push(String((await res.json()).text || '').trim());
       }

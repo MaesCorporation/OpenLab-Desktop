@@ -3,6 +3,7 @@
 //
 //   ClawHub  public reading, no account (docs.openclaw.ai/clawhub/http-api, checked 2026-12):
 //            GET /api/v1/skills/{slug}, /scan, /download. A slug can belong to several authors: 409 with the list.
+//   Hugging Face  a Space (a small application) whose own instructions Discover turns into a SKILL.md, one file, no script.
 //   GitHub   the commit is fixed first (api.github.com), then its files are read at that commit.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,6 +12,8 @@ import { tr } from '../i18n.mjs';
 
 export const LIMITS = { files: 300, file: 2 * 1024 * 1024, total: 15 * 1024 * 1024, zip: 20 * 1024 * 1024 };
 const CLAWHUB = 'https://clawhub.ai';
+const HUB = 'https://huggingface.co';
+const DISCOVER = 'https://huggingface-hf-discover.hf.space';
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const mo = (n) => Math.round(n / 1024 / 1024);
 
@@ -338,9 +341,29 @@ export async function readClawHub(fetchImpl, spec) {
   return { files: out.files, origin: { ...origin, repo: `${o}/${r}`, sha: hand.commit }, scan };
 }
 
+// --- Hugging Face ----------------------------------------------------------------------------
+
+/** @param {{owner:string, slug:string}} space */
+export async function readSpace(fetchImpl, { owner, slug }) {
+  const what = 'Hugging Face';
+  if ([owner, slug].some((x) => /^\.*$/.test(x || ''))) throw fail(tr('Adresse de Space non valide.', 'Invalid Space address.'));
+  const id = `${encodeURIComponent(owner)}/${encodeURIComponent(slug)}`;
+  const res = await ask(fetchImpl, `${HUB}/api/spaces/${id}`, { what });
+  if ([401, 403, 404].includes(res.status)) throw fail(tr(`Space introuvable ou privé sur Hugging Face : ${owner}/${slug}.`, `Space not found or private on Hugging Face: ${owner}/${slug}.`), 404);
+  if (!res.ok) throw fail(`Hugging Face : HTTP ${res.status}`, 502);
+  const space = await readJson(res, what);
+  const file = await ask(fetchImpl, `${DISCOVER}/skills/huggingface/${id}/SKILL.md`, { what, timeoutMs: 30_000 });
+  // Discover says 502 for a Space that gives no instructions: a game, a page…
+  if (!file.ok) throw fail(tr('Ce Space ne donne pas de mode d’emploi pour une IA : il ne peut pas servir de skill.', 'This Space gives no instructions for an AI: it cannot be used as a skill.'), 404);
+  return {
+    files: new Map([['SKILL.md', await body(file, LIMITS.file)]]),
+    origin: { type: 'huggingface', owner, slug, sha: /^[0-9a-f]{40}$/.test(space.sha || '') ? space.sha : '', url: `${HUB}/spaces/${id}` },
+  };
+}
+
 // --- One field for everything ------------------------------------------------------------------
 
-/** What the user typed: a ClawHub name or address, a GitHub one, or a folder. */
+/** What the user typed: a ClawHub name or address, a GitHub one, a Space of Hugging Face, or a folder. */
 export function parseSource(input) {
   const s = String(input || '').trim().replace(/^(openclaw|clawhub|clawdhub)\s+(skills?\s+)?install\s+/i, '');
   if (!s) throw fail(tr('Indiquez un skill.', 'Give a skill.'));
@@ -351,6 +374,8 @@ export function parseSource(input) {
   if (m) return { type: 'clawhub', owner: m[1].toLowerCase(), slug: m[2], version: m[3] };
   m = /^clawhub:(?:@?([\w.-]+)\/)?([\w.-]+?)(?:@([\w.+-]+))?$/i.exec(s);
   if (m) return { type: 'clawhub', owner: m[1]?.toLowerCase(), slug: m[2], version: m[3] };
+  m = /^https:\/\/(?:huggingface\.co\/spaces|huggingface-hf-discover\.hf\.space\/skills\/huggingface)\/([\w.-]+)\/([\w.-]+)(?:\/.*)?$/i.exec(s);
+  if (m) return { type: 'huggingface', owner: m[1], slug: m[2] };
   if (/^https:\/\/github\.com\//i.test(s)) {
     // "…/blob/main/skills/x/SKILL.md" is what people copy.
     return { type: 'github', ...parseGitHubSource(s.replace('/blob/', '/tree/').replace(/\/SKILL\.md$/i, '')) };
@@ -361,12 +386,13 @@ export function parseSource(input) {
     return { type: 'clawhub', slug, version };
   }
   if (/^[\w.-]+\/[\w.-]+/.test(s)) return { type: 'github', ...parseGitHubSource(s) };
-  throw fail(tr('Source non reconnue. Exemples : nom-du-skill, @auteur/nom, propriétaire/dépôt/dossier@version, ou une adresse clawhub.ai ou github.com.', 'Source not recognised. Examples: skill-name, @author/name, owner/repo/folder@version, or a clawhub.ai or github.com address.'));
+  throw fail(tr('Source non reconnue. Exemples : nom-du-skill, @auteur/nom, propriétaire/dépôt/dossier@version, ou une adresse clawhub.ai, github.com ou huggingface.co/spaces.', 'Source not recognised. Examples: skill-name, @author/name, owner/repo/folder@version, or a clawhub.ai, github.com or huggingface.co/spaces address.'));
 }
 
 /** Same skill, whatever its version: an installation from the same place is an update. */
 export function originKey(o, name) {
   if (o.type === 'clawhub') return `clawhub:${o.owner}/${o.slug}`.toLowerCase();
+  if (o.type === 'huggingface') return `huggingface:${o.owner}/${o.slug}`.toLowerCase();
   if (o.type === 'github') return `github:${o.repo}/${o.dir}`.toLowerCase();
   if (o.type === 'folder') return `folder:${o.path}`;
   if (o.type === 'copy') return `copy:${o.of}:${o.n}`;

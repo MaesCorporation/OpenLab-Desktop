@@ -62,7 +62,10 @@ export function artifactFrameHtml(origin) {
   var base = '<style>html,body{margin:0;min-height:100%;background:#fff;color:#111;font-family:system-ui,sans-serif}</style>';
   // Posted once the content is actually on screen (React root filled, Mermaid SVG drawn…).
   function renderedProbe(kind, check) {
-    return '<script>window.addEventListener("load",function(){var n=0;(function t(){var ok=' + check + ';if(ok||n++>40){parent.postMessage({source:"openlab-artifact",type:"rendered",kind:"' + kind + '",ok:!!ok},"*")}else setTimeout(t,100)})()});<\\/script>';
+    return '<script>window.addEventListener("load",function(){var n=0;' +
+      // Is there anything to look at? A word, a picture, or a coloured shape: a white page is said to be empty.
+      'function seen(){var b=document.body;if(!b)return false;if((b.innerText||"").trim())return true;var a=b.querySelectorAll("*");for(var i=0;i<a.length&&i<400;i++){var e=a[i],r=e.getBoundingClientRect();if(r.width<2||r.height<2)continue;if(/^(svg|img|canvas|video|input|button|select|textarea|iframe)$/i.test(e.tagName))return true;var c=getComputedStyle(e);if(c.backgroundImage!=="none"||!/^(rgba\\(0, 0, 0, 0\\)|transparent|rgb\\(255, 255, 255\\))$/.test(c.backgroundColor))return true}return false}' +
+      '(function t(){var ok=' + check + ';if(ok||n++>40){parent.postMessage({source:"openlab-artifact",type:"rendered",kind:"' + kind + '",ok:!!ok,seen:seen()},"*")}else setTimeout(t,100)})()});<\\/script>';
   }
 
   // lucide-react compatible components built from the vanilla Lucide icon data.

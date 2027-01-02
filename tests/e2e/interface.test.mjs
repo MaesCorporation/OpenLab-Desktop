@@ -17,7 +17,7 @@ describe.skipIf(!binary)('interface', () => {
   afterAll(() => app.dispose());
 
   it('every destination of the sidebar opens its screen', async () => {
-    const places = { Agents: 'Agents', Études: 'Études', Activité: 'Activité', Tâches: 'Tâches', Bibliothèque: 'Bibliothèque', Mémoire: 'Mémoire', 'Plug-ins': 'Plug-ins', Projets: 'Projets' };
+    const places = { Agents: 'Agents', Activité: 'Activité', Tâches: 'Tâches', Bibliothèque: 'Bibliothèque', Mémoire: 'Mémoire', 'Plug-ins': 'Plug-ins', Projets: 'Projets' };
     const nav = "document.querySelector('aside nav')";
     const shown = await app.ev(`[...${nav}.querySelectorAll('button')].map((b) => b.innerText.trim()).filter(Boolean)`);
     expect(shown).toEqual(Object.keys(places));
@@ -94,7 +94,7 @@ describe.skipIf(!binary)('interface', () => {
   it('nothing overflows at 900, 1280 and 1600 pixels, in both themes', async () => {
     for (const width of [900, 1280, 1600]) {
       await app.size(width);
-      for (const label of ['Agents', 'Études', 'Activité', 'Projets', 'Tâches', 'Bibliothèque', 'Mémoire', 'Plug-ins']) {
+      for (const label of ['Agents', 'Activité', 'Projets', 'Tâches', 'Bibliothèque', 'Mémoire', 'Plug-ins']) {
         await app.mustClick(label, "document.querySelector('aside nav')");
         expect(await app.ev('document.documentElement.scrollWidth - innerWidth'), `${label} ${width}`).toBe(0);
       }
@@ -102,5 +102,14 @@ describe.skipIf(!binary)('interface', () => {
       await app.shot2(`9-largeur-${width}`);
     }
     expect(app.errors).toEqual([]);
+  });
+
+  it('what the server refuses is said, and a conversation deleted elsewhere does not leave an empty screen', async () => {
+    const { conversation } = await app.api('/api/conversations', { title: 'Bientôt effacée' });
+    await until(() => app.ev("document.body.innerText.includes('Bientôt effacée')"), 'the conversation in the list');
+    // Deleted while the list still shows it: the answer of the server is the same as from another device.
+    await app.ev(`(() => { const real = fetch; window.fetch = (u, o) => (String(u).endsWith('/api/conversations/${conversation.id}') ? real('/api/conversations/gone', o) : real(u, o)); return true; })()`);
+    await app.ev("(() => { [...document.querySelectorAll('span.truncate')].find((b) => b.innerText.trim() === 'Bientôt effacée').click(); return true; })()");
+    await until(() => app.ev("document.body.innerText.includes('introuvable') && !!document.querySelector('textarea')"), 'the refusal, and a new conversation');
   });
 });

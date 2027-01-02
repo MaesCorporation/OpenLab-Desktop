@@ -1,8 +1,9 @@
-// How far an agent or a study may go alone: a level, limits, and a rule by tool, all chosen by the user.
+// How far an agent may go alone: a level, limits, and a rule by tool, all chosen by the user.
 // Nothing here is a refusal of principle: what is not allowed ahead is asked. Two things stay out of the reach of a
 // model: raising its own level, and spending without a cap and named payees.
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { judgeAuto } from '../security/auto.mjs';
 import { tr } from '../i18n.mjs';
 import { isAllowedByRoots } from '../security/paths.mjs';
 import { redactText } from '../proactive/policy.mjs';
@@ -98,15 +99,14 @@ export class Freedom {
   /**
    * @param {object} deps
    * @param {(id:string) => object|null} deps.agent read again at each call, so that a freedom taken back stops at once
-   * @param {(id:string) => object|null} deps.study
    */
-  constructor({ db, agent, study, secrets = () => [], onChange = () => {} }) {
-    Object.assign(this, { sql: db.db, agent, study, secrets, onChange });
+  constructor({ db, agent, secrets = () => [], onChange = () => {} }) {
+    Object.assign(this, { sql: db.db, agent, secrets, onChange });
   }
 
   /**
    * What the user decided ahead for this call. `undefined`: nothing, the rules of OpenLab apply.
-   * @param {{agent?:object|null, studyId?:string, member?:object, name:string, args:object, toolClass:string, conversationId?:string, runId?:string, others?:boolean}} c
+   * @param {{agent?:object|null, name:string, args:object, toolClass:string, conversationId?:string, runId?:string, others?:boolean}} c
    *   `others`: someone else than the user speaks to it. Its freedom is for its user only.
    * @returns {{decision:'allow'|'ask'|'deny', reason:string}|undefined}
    */
@@ -132,13 +132,7 @@ export class Freedom {
     return out ? say('ask', out) : say('allow', rule.rule === 'always' ? tr('Toujours autorisé pour lui', 'Always allowed for it') : tr('Liberté totale', 'Full freedom'));
   }
 
-  _subject({ agent, studyId, member }) {
-    if (studyId) {
-      const s = this.study(studyId);
-      if (!s) return null;
-      const f = cleanFreedom(s.freedom);
-      return { kind: 'study', id: studyId, name: member?.name || s.title, freedom: member?.level ? { ...f, level: member.level } : f, perms: member?.perms || {}, folders: null };
-    }
+  _subject({ agent }) {
     if (!agent?.id || agent.unsaved) return null;
     const now = this.agent(agent.id);
     return now && { kind: 'agent', id: now.id, name: now.name, freedom: cleanFreedom(now.freedom), perms: now.perms, folders: now.folders, confirm: Boolean(now.options?.confirm) };
@@ -223,6 +217,18 @@ export class Freedom {
         paid ? 1 : 0
       );
     this.onChange(s.kind, s.id);
+  }
+
+  /**
+   * A conversation in Auto (security/auto.mjs): written like the freedom of an agent, with what it spent.
+   * @returns {{decision:'allow'|'deny', reason:string}}
+   */
+  chat({ conversationId, name, args, toolClass, folder, limits }) {
+    const spent = this.sql.prepare("SELECT COALESCE(SUM(amount), 0) AS n FROM free_actions WHERE subject_kind = 'chat' AND subject_id = ? AND paid = 1").get(conversationId).n;
+    const out = judgeAuto({ name, args, folder, limits, spent });
+    // Written before it is done: two payments at the same time cannot both use what is left.
+    if (toolClass === 'write') this._write({ s: { kind: 'chat', id: conversationId, name: '' }, name, args, ...out, conversationId, paid: Boolean(out.money) });
+    return out;
   }
 
   journal(kind, id, limit = 200) {

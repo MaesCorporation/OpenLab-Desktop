@@ -62,6 +62,14 @@ describe('Code mode terminal', () => {
     expect((await rawRequest(srv.base, { path: '/api/code/terminal', headers: appHeaders })).json.cwd).toBe(path.join(ws, 'sub'));
   });
 
+  it('makes the folder of a new project, which has none until its first file', async () => {
+    const fresh = path.join(ws, 'nouveau', 'projet');
+    await rawRequest(srv.base, { method: 'POST', path: '/api/settings/codeWorkspace', headers: appHeaders, body: { value: { activeFolder: fresh } } });
+    expect((await terminal(srv.base, 'echo ok')).at(-1)).toEqual({ type: 'exit', code: 0 });
+    expect(fs.existsSync(fresh)).toBe(true);
+    await rawRequest(srv.base, { method: 'POST', path: '/api/settings/codeWorkspace', headers: appHeaders, body: { value: { activeFolder: ws } } });
+  });
+
   it('reports a failing command and its exit code', async () => {
     const ev = await terminal(srv.base, 'openlab-definitely-missing-cmd');
     expect(ev.at(-1).type).toBe('exit');
@@ -99,7 +107,7 @@ describe('tool list and per-tool permissions', () => {
     const tools = (await rawRequest(srv.base, { path: '/api/tools', headers: appHeaders })).json.tools;
     const read = tools.find((t) => t.name === 'code_read_file');
     expect(read).toMatchObject({ source: 'code', kind: 'read', permission: 'deny', active: true });
-    expect(tools.find((t) => t.name === 'code_propose_edit')).toMatchObject({ kind: 'gated', permission: 'default' });
+    expect(tools.find((t) => t.name === 'code_write_file')).toMatchObject({ kind: 'write', permission: 'default' });
     expect(tools.find((t) => t.name === 'mcp__gone__x')).toMatchObject({ source: 'mcp', active: false, permission: 'always' });
   });
 });
@@ -155,6 +163,27 @@ describe('search highlighting', () => {
   });
   afterAll(async () => {
     await srv.stop();
+  });
+
+  it('a request that makes no sense is a wrong request, not an error of the program', async () => {
+    const c = srv.db.createConversation({ title: 'Une' });
+    const post = (path, body, method = 'POST') => rawRequest(srv.base, { method, path, headers: { ...appHeaders, 'content-type': 'application/json' }, body });
+    for (const [path, body, method] of [['/api/conversations', { id: c.id }], ['/api/conversations', { title: null }], ['/api/conversations', { model: {} }], [`/api/conversations/${c.id}`, { title: true }], ['/api/projects/%s%n/documents', undefined, 'GET']])
+      expect((await post(path, body, method)).status, path + JSON.stringify(body)).toBe(400);
+    expect(srv.db.getConversation(c.id).title).toBe('Une');
+  });
+  it('a renamed conversation is found by its name, accents or not, first; a hidden one is not', async () => {
+    const make = (title, hidden) => {
+      const c = srv.db.createConversation({ title, hidden });
+      srv.db.addMessage({ conversation_id: c.id, role: 'user', content: 'rien de commun' });
+      return c.id;
+    };
+    const id = make('Réunion très longue');
+    make('Réunion cachée', true);
+    for (const q of ['Très longue', 'tres long', 'REUNION']) {
+      const r = (await rawRequest(srv.base, { path: `/api/search?q=${encodeURIComponent(q)}`, headers: appHeaders })).json.results;
+      expect(r.map((x) => x.conversation_id), q).toEqual([id]);
+    }
   });
 
   it('returns an excerpt with match markers, matching word prefixes', async () => {

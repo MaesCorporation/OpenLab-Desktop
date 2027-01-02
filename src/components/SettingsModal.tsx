@@ -342,7 +342,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <input
                         defaultValue={p.base_url}
                         onBlur={async (e) => {
-                          const res = await api.saveProvider({ ...p, api_key: undefined, base_url: e.target.value });
+                          const field = e.target;
+                          if (field.value.trim() === p.base_url) return;
+                          const res = await api.saveProvider({ ...p, api_key: undefined, base_url: field.value }).catch((err) => {
+                            field.value = p.base_url;
+                            throw err;
+                          });
                           onUpdateProviders(res.providers);
                         }}
                         placeholder={tx('URL de base', 'Base URL')}

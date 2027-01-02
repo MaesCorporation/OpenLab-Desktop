@@ -1,5 +1,5 @@
 export type AppMode = 'chat' | 'code';
-export type NavView = 'chat' | 'agents' | 'studies' | 'projects' | 'artifacts' | 'activity' | 'goals' | 'tasks' | 'design' | 'plugins';
+export type NavView = 'chat' | 'agents' | 'projects' | 'artifacts' | 'activity' | 'goals' | 'tasks' | 'design' | 'plugins';
 
 export interface ProviderConfig {
   id: string;
@@ -71,7 +71,7 @@ export interface AIModel {
   priceIn: number | null;
   priceOut: number | null;
   priceCacheRead?: number | null;
-  priceSource: 'local' | 'override' | 'openrouter' | 'openrouter-reference' | 'unknown';
+  priceSource: 'local' | 'override' | 'openrouter' | 'openrouter-reference' | 'subscription' | 'unknown';
   supportsReasoning?: boolean | null;
   /** The thinking levels this model really has; null when it has none or does not say. */
   reasoning?: { levels: string[]; default: string | null } | null;
@@ -81,6 +81,32 @@ export interface AIModel {
   supportsTools?: boolean | null;
   supportsVision?: boolean | null;
   hasKey?: boolean;
+}
+
+/** One subscription of the user (server/subscriptions). */
+export interface Subscription {
+  id: string;
+  name: string;
+  /** The official program behind it, and who makes it. */
+  by: string;
+  source: string;
+  more: string;
+  version: string;
+  /** The program is the one of the user, signed in by them. */
+  theirs?: boolean;
+  state: 'ready' | 'connect' | 'install' | 'installing' | 'connecting' | 'expired' | 'quota' | 'unavailable';
+  why: string;
+  /** What to type in a terminal, and when a click last checked. */
+  command?: string;
+  checkedAt?: number;
+  received?: number;
+  total?: number;
+  quota?: { state: string; meters: { label: string; used: number; resetsAt: string }[] } | null;
+  models: { id: string; name: string; levels: string[] }[];
+}
+export interface SubscriptionPlan {
+  files: { name: string; url: string; size: number; sha512: string }[];
+  total: number;
 }
 
 export interface ProviderStatus {
@@ -126,6 +152,8 @@ export interface UsageAggregate {
   cost_usd: number;
   local_tokens: number;
   api_tokens: number;
+  /** Answered by a subscription (Claude, ChatGPT, Gemini): neither free nor billed by the token. */
+  subscription_tokens: number;
   estimated: number;
   unknown_cost: number;
 }
@@ -134,6 +162,7 @@ export interface UsageGroupRow {
   provider: string;
   model?: string;
   is_local: number;
+  route: 'local' | 'api' | 'subscription';
   requests: number;
   tokens_in: number;
   tokens_out: number;
@@ -149,7 +178,7 @@ export interface UsageStats {
   summary: UsageAggregate;
   today: UsageAggregate;
   month: UsageAggregate;
-  byDay: Array<{ day: string; local_tokens: number; api_tokens: number; cost_usd: number }>;
+  byDay: Array<{ day: string; local_tokens: number; api_tokens: number; subscription_tokens: number; cost_usd: number }>;
   byModel: UsageGroupRow[];
   byProvider: UsageGroupRow[];
 }
@@ -177,7 +206,31 @@ export interface ToolCallRecord {
   retry?: boolean;
   /** Answered by OpenLab instead of being sent: repeated, or too many. */
   guard?: string;
+  /** What a person sees of it: the lines changed, or what a command printed. */
+  view?: DiffView | ShellView;
 }
+
+export interface DiffView {
+  kind: 'diff';
+  file: string;
+  status: 'created' | 'changed' | 'deleted';
+  added: number;
+  removed: number;
+  cut?: boolean;
+  hunks: { old: number; new: number; lines: { type: 'context' | 'add' | 'remove'; text: string }[] }[];
+}
+export interface ShellView {
+  kind: 'shell';
+  command: string;
+  /** null while it is left running. */
+  code: number | null;
+  output: string;
+  /** Counted by OpenLab in that output. */
+  tests?: { passed: number; failed: number } | null;
+  url?: string;
+}
+/** In the order it happened: a piece of thinking, or an action by its id. */
+export type TraceStep = { think: string; tool?: undefined } | { tool: string; think?: undefined };
 
 /** What is told above an answer. `thinking` is null when the model gave none. */
 export interface AnswerTrace {
@@ -185,8 +238,7 @@ export interface AnswerTrace {
   thinking: { ms: number; text?: string; cut?: boolean } | null;
   model?: string;
   tools?: ToolCallRecord[];
-  /** Studies: how many, before the whole is read. */
-  actions?: number;
+  steps?: TraceStep[];
 }
 /** Said by the model as done, while nothing recorded shows it. */
 export interface Unconfirmed {
@@ -238,6 +290,11 @@ export interface Message {
   attachments?: Attachment[];
   /** An agent spoke by itself: why, and what it cost. */
   meta?: {
+    regime?: WorkRegime;
+    /** « Réponse vérifiée » (server/verify/answer.mjs). */
+    verified?: VerifiedMeta;
+    /** What a session of code really gave (server/verify/session.mjs). */
+    check?: { state: VerifiedMeta['state']; items: { ok: boolean; text: string }[] };
     proactive?: boolean;
     why?: string;
     trigger?: string;
@@ -261,6 +318,83 @@ export interface Message {
   created_at: string;
 }
 
+export type ExecutionMode = 'Auto' | 'Demander' | 'Plan';
+
+/** How the model works in a folder (server/models/regime.mjs). */
+export interface WorkRegime {
+  regime: 'strict' | 'libre';
+  reason: string;
+  /** Nobody knows this model: worth one question. */
+  askUser?: boolean;
+  model?: string;
+  /** The user already said, for this conversation or this model. */
+  known?: boolean;
+  /** What it had trouble with: its commands ('format') or its tools ('tools'). */
+  trouble?: 'format' | 'tools';
+}
+
+export interface VerifiedMeta {
+  state: 'verified' | 'partial' | 'unchecked' | 'blocked';
+  claims: { text: string; ids: number[]; state: 'verified' | 'unsupported' | 'uncited' | 'missing'; passage?: string; source?: number }[];
+  sums: { text: string; said: number; is: number; ok: boolean }[];
+  sources: { id: number; title: string; url: string; read: boolean; state: 'verified' | 'opened' | 'closed' }[];
+}
+
+export interface FolderAccess {
+  path: string;
+  access: 'read' | 'write';
+  /** Not there yet: made with the first file. */
+  fresh?: boolean;
+}
+
+/** What a conversation made in a folder of this computer, in the Library. */
+export interface MadeInFolder {
+  conversation_id: string;
+  /** The name its page gives itself, else the one of the folder. */
+  title: string;
+  name: string;
+  path: string;
+  /** It can be opened as it is, without its session. */
+  page: boolean;
+  files: number;
+  updated_at: string;
+}
+
+/** What the panel of a session of code shows (server/code/routes.mjs). */
+export interface CodeSession {
+  folder: { path: string; name: string; access: 'read' | 'write'; there: boolean };
+  url: string;
+  git: { repo: boolean; branch: string; changed: number; ahead: number; remote: string };
+  testCommand: string;
+  running: { command: string; url: string }[];
+  known: boolean;
+  files: { path: string; status: 'created' | 'changed' | 'deleted'; added: number; removed: number; binary: boolean }[];
+}
+
+export interface GitHubAccount {
+  connected: boolean;
+  login: string;
+}
+/** Of the branch of a folder (server/code/github.mjs). Without `repo`: the folder does not come from GitHub. */
+export interface GitHubState extends GitHubAccount {
+  repo?: string;
+  branch?: string;
+  base?: string;
+  /** What is here is what GitHub has. */
+  sent?: boolean;
+  pr?: { number: number; title: string; url: string; draft: boolean; head: string } | null;
+  checks?: { name: string; state: 'ok' | 'failed' | 'running'; url: string }[];
+  reviews?: { who: string; state: string; body: string; file?: string; line?: number }[];
+  merged?: number;
+}
+
+/** What the user allows one conversation, 0 for nothing set (server/security/auto.mjs). */
+export interface ConversationLimits {
+  modelUsd: number;
+  perPayment: number;
+  payments: number;
+}
+
 export interface Conversation {
   id: string;
   title: string;
@@ -281,6 +415,10 @@ export interface Conversation {
   created_at: string;
   updated_at: string;
   messages?: Message[];
+  /** Where it works, in a list: the sessions of Code are put together by folder. */
+  folder?: string;
+  /** What it may use. Only with the whole conversation. */
+  settings?: { verify?: boolean; limits?: ConversationLimits; folder?: FolderAccess | null; regime?: '' | 'strict' | 'libre' };
 }
 
 export interface ArtifactVersion {
@@ -356,89 +494,7 @@ export interface ProjectDetail {
   project: Project;
   conversations: { id: string; title: string; created_at: string; updated_at: string }[];
   artifacts: Artifact[];
-  studies: StudySummary[];
   journal: ProjectEvent[];
-}
-
-export type StudyCheck = 'contains' | 'absent' | 'equals' | 'number' | 'human';
-
-export interface StudyCase {
-  id: string;
-  prompt: string;
-  check: StudyCheck;
-  expected: string;
-  tolerance: number;
-}
-
-/** Computed by the backend from the stored answers: no model decides it. */
-export interface StudyMeasure {
-  model: string;
-  verdict: 'passed' | 'failed' | 'incomplete' | 'unmeasured';
-  fragile: boolean;
-  wanted: number;
-  done: number;
-  errors: number;
-  checked: number;
-  passed: number;
-  rate: number | null;
-  interval: [number, number] | null;
-  questions: number;
-  medianMs: number | null;
-  costUsd: number | null;
-  human: { wanted: number; good: number; bad: number };
-  reasons: { kind: 'rate' | 'latency' | 'cost'; ok: boolean; value: number | null; limit: number }[];
-}
-
-export interface StudyDefinition {
-  question: string;
-  protocol: string;
-  instruction: string;
-  useDocuments: boolean;
-  models: string[];
-  turns: number;
-  temperature: number;
-  criteria: { minRate: number; maxMedianMs: number; maxCostUsd: number };
-}
-
-interface StudyBase extends StudyDefinition {
-  id: string;
-  project_id: string;
-  title: string;
-  status: 'draft' | 'running' | 'stopped' | 'done';
-  message: string;
-  frozen_at: string;
-  frozen_hash: string;
-  created_at: string;
-  updated_at: string;
-  /** Why it cannot run yet, or ''. */
-  missing: string;
-  wanted: number;
-  measures: StudyMeasure[];
-}
-
-export interface StudySummary extends StudyBase {
-  questions: number;
-  done: number;
-}
-
-export interface StudyResult {
-  id: string;
-  model: string;
-  case_id: string;
-  turn: number;
-  answer: string;
-  error: string;
-  latency_ms: number;
-  cost_usd: number | null;
-  sources: { id: string; title: string }[];
-  rating: '' | 'good' | 'bad';
-  /** null: only a person can tell. */
-  passed: boolean | null;
-}
-
-export interface Study extends StudyBase {
-  cases: StudyCase[];
-  results: StudyResult[];
 }
 
 /** What an export of ChatGPT or Claude holds. Nothing is written yet. */
@@ -495,7 +551,6 @@ export interface ProjectPreview {
   documents: { title: string; chars: number }[];
   conversations: { title: string; messages: number; updated_at: string }[];
   artifacts: { title: string; type: string; versions: number }[];
-  studies: { title: string; answers: number; frozen: boolean }[];
   agents: string[];
   skipped: { what: string; why: string }[];
 }
@@ -607,7 +662,7 @@ export interface Skill {
 
 export interface SkillOrigin {
   /** 'copy': one of the user's own, made from another skill. */
-  type: 'clawhub' | 'github' | 'folder' | 'zip' | 'copy';
+  type: 'clawhub' | 'github' | 'huggingface' | 'folder' | 'zip' | 'copy';
   of?: string;
   n?: number;
   rev?: number;
@@ -855,17 +910,6 @@ export interface GrantRequest {
   scope: 'global' | 'project' | 'task' | 'agent';
   days: number;
   maxUses?: number;
-}
-
-export interface CodeDiffProposal {
-  id: string;
-  relativePath: string;
-  fullPath: string;
-  oldContent: string;
-  newContent: string;
-  summary: string;
-  diff: Array<{ type: 'context' | 'add' | 'remove'; line: number; text: string }>;
-  status: 'pending' | 'approved' | 'rejected';
 }
 
 export interface ProactivitySettings {
@@ -1359,6 +1403,8 @@ export interface AppSettings {
     reasoningEffort: string;
     /** The level chosen for each model, by its full id. */
     reasoningByModel?: Record<string, string>;
+    /** One command at a time ('strict') or all the tools ('libre'), for the models the user decided about. */
+    regimeByModel?: Record<string, 'strict' | 'libre'>;
     defaultModel: string;
     executionMode: 'Auto' | 'Demander' | 'Plan';
   };
@@ -1418,6 +1464,9 @@ export interface CatalogSkill {
   official: boolean;
   downloads: number;
   url: string;
+  /** Of Hugging Face only: how many people liked it, and when it last changed. */
+  likes?: number;
+  updated?: string;
 }
 
 /** An MCP server of the official registry that OpenLab can add without a typed command. */
@@ -1427,6 +1476,8 @@ export interface CatalogMcp {
   description: string;
   version: string;
   website: string;
+  likes?: number;
+  updated?: string;
   kind: 'remote' | 'npm';
   transport?: 'http' | 'sse';
   url?: string;
@@ -1434,8 +1485,7 @@ export interface CatalogMcp {
   fields: { name: string; description: string; required: boolean; secret: boolean }[];
 }
 
-// --- Studies led by a team ---
-
+// --- Ready-made helpers of an agent (server/agents/specialists.mjs) ---
 export type ResearchLevel = 'quick' | 'balanced' | 'deep';
 export interface ResearchRole {
   role: string;
@@ -1446,101 +1496,7 @@ export interface ResearchRole {
 export interface ResearchDraftMember extends ResearchRole {
   agent_id?: string;
   model?: string;
-  reasoning?: string;
-  /** Its own level; none: the one of the study. */
   level?: FreedomLevel | '';
-  /** Groups of tools given to it; none: the box. */
-  tools?: string[];
-  perms?: Record<string, ToolRule>;
-}
-export interface ResearchMember extends ResearchRole {
-  key: string;
-  agent_id?: string;
-  model: string;
-  reasoning: string;
-  level?: FreedomLevel | '';
-  tools?: string[];
-  perms?: Record<string, ToolRule>;
-}
-export interface ResearchCatalog {
-  base: ResearchRole[];
-  experts: ResearchRole[];
-  teams: { id: string; name: string; team: ResearchDraftMember[] }[];
-  /** Seconds a step really takes with a model on this computer, from the last studies. */
-  pace?: Record<string, number>;
-}
-export interface ResearchStep {
-  id: string;
-  kind: 'search' | 'work' | 'answer' | 'calc' | 'critique' | 'reply' | 'verify' | 'section';
-  member: string;
-  state: 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
-  error?: string;
-  /** When it began, and how long it took. */
-  at?: string;
-  ms?: number;
-}
-export interface ResearchEvent {
-  id: number;
-  at: string;
-  kind: 'plan' | 'status' | 'note' | 'search' | 'source' | 'instruction' | 'answer' | 'disagreement' | 'check' | 'user' | 'file' | 'run' | 'action' | 'error' | 'report';
-  author: string;
-  target: string;
-  body: string;
-  data: { tool?: string; ok?: boolean; detail?: string; sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[]; run_id?: string; trace?: AnswerTrace; files?: MadeFile[] };
-}
-export interface ResearchClaim {
-  text: string;
-  cites: number[];
-  by: string;
-  status: 'verified' | 'contradicted' | 'unverified';
-  why: string;
-}
-export interface ResearchSource {
-  n: number;
-  kind: 'web' | 'document';
-  title: string;
-  url: string;
-  snippet: string;
-  was_read: boolean;
-  found_by: string;
-  status: 'added' | 'checked' | 'doubtful';
-  at: string;
-}
-export interface ResearchSummary {
-  id: string;
-  project_id: string;
-  title: string;
-  status: 'draft' | 'running' | 'paused' | 'stopped' | 'done';
-  awaiting: '' | 'plan';
-  level: ResearchLevel;
-  spent_usd: number;
-  cost_unknown: boolean;
-  cap_usd: number;
-  elapsed_ms: number;
-  created_at: string;
-  finished_at: string;
-  updated_at: string;
-  team: string[];
-  /** Over, and someone could not work. */
-  undone?: boolean;
-}
-export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
-  freedom: Freedom;
-  question: string;
-  parent_id: string;
-  orchestrator: 'rules' | 'model';
-  max_minutes: number;
-  note: string;
-  artifact_id: string;
-  started_at: string;
-  team: ResearchMember[];
-  use: { web: boolean; project: boolean; about?: number };
-  steps: ResearchStep[];
-  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; from?: { ms: number; usd: number } };
-  events: ResearchEvent[];
-  sources: ResearchSource[];
-  files: { name: string; author: string; size: number; at: string }[];
-  markdown: string;
 }
 
 /** One paragraph of a slide: sizes in points, colours as the file gives them. */

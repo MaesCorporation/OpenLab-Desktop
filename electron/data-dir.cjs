@@ -70,4 +70,35 @@ function resolveDataDir(cfg, { userData, appData, home = os.homedir(), allowImpo
   return { dataDir, importedFrom: source, otherLegacyDirs: legacy.slice(1).map((l) => l.dir) };
 }
 
-module.exports = { resolveDataDir, findLegacyDataDirs };
+const PORTABLE_FOLDER = 'OpenLab-Donnees';
+
+/**
+ * Unzipped on a USB stick or in a folder, without being installed: the data stays beside the program. Installed (its
+ * uninstaller is there), it goes in the folder of the user as always. In a folder that cannot be written, nothing is
+ * tried again nor left behind: the folder of the user is used.
+ * @param {{platform?:string, exe:string, packaged:boolean, folder?:string}} p
+ * @returns {string} the folder, or '' for an installed application
+ */
+function portableDir({ platform = process.platform, exe, packaged, folder = PORTABLE_FOLDER }) {
+  if (platform !== 'win32' || !packaged) return '';
+  const here = path.dirname(exe);
+  const dir = path.join(here, folder);
+  try {
+    if (fs.readdirSync(here).some((f) => /^uninstall .*\.exe$/i.test(f))) return '';
+    const made = !fs.existsSync(dir);
+    fs.mkdirSync(dir, { recursive: true });
+    const probe = path.join(dir, `.essai-${process.pid}`);
+    try {
+      fs.writeFileSync(probe, '');
+      fs.rmSync(probe);
+    } catch {
+      if (made) fs.rmdirSync(dir);
+      return '';
+    }
+    return dir;
+  } catch {
+    return '';
+  }
+}
+
+module.exports = { portableDir, resolveDataDir, findLegacyDataDirs };

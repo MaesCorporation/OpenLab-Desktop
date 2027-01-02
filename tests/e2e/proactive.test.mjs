@@ -166,7 +166,8 @@ function childrenOf(pid) {
     await waitFor(() => evaluate("document.querySelector('[data-testid=activity-count]')?.innerText"), 'badge');
     await click('Activité');
     await waitFor(() => evaluate("!!document.querySelector('[data-testid=approval]')"), 'card');
-    expect(await evaluate("document.querySelector('[data-testid=approval] pre').innerText")).toContain('\\"total\\": 42');
+    // Folded: one sentence first, the detail on a click.
+    expect(await evaluate("document.querySelector('[data-testid=approval] pre').textContent")).toContain('\\"total\\": 42');
     await click('Autoriser aussi la suite', "document.querySelector('[data-testid=approval]')");
     await shot('1-accord');
     await click('Autoriser aussi la suite', "document.querySelector('[data-testid=approval]')");

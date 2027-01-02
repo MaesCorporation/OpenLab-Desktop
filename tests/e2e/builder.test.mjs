@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { entries } from '../../src/components/agents/builder/advanced/find.ts';
 import { fakeModel, toolCall } from '../proactive/helpers.mjs';
-import { AUDIT } from './audit.mjs';
+import { AUDIT, SETTLED } from './audit.mjs';
 import { binary, Driver, until } from './driver.mjs';
 
 const tab = (name) => `[...document.querySelectorAll('[data-testid=agent-builder] [role=tab]')].find((b) => b.innerText === '${name}').click(); true`;
@@ -107,6 +107,7 @@ describe.skipIf(!binary)('the agent builder', () => {
       expect(card).toContain(t);
     expect(card).not.toMatch(/token|température|MCP|prompt|API/i);
     expect((await app.api('/api/bootstrap')).agents).toEqual([]);
+    await until(() => app.ev(SETTLED), 'colours settled', 10_000); // the button has just come back to life
     expect(await app.ev(AUDIT)).toEqual([]);
     await app.shot2('c1-simple');
   });
@@ -233,6 +234,8 @@ describe.skipIf(!binary)('the agent builder', () => {
     const open = async (id) => {
       await app.ev(section(id));
       await until(() => app.ev(`!!document.querySelector('[data-testid=adv-${id}]')`), id);
+      // Each part is under its title, the first one open: all are unfolded, as its button does.
+      if (await app.ev("!!document.querySelector('[data-fold][aria-expanded=false]')")) await app.ev(click('adv-fold-all'));
     };
     const parts = {
       mission: ['adv-system'],
@@ -368,7 +371,8 @@ describe.skipIf(!binary)('the agent builder', () => {
       await app.ev("document.querySelector('[data-testid=adv-found] [role=option]').click(); true");
       await until(() => app.ev(`document.querySelector('[data-section=${where}]')?.getAttribute('aria-current') === 'true'`), `${word}: section`);
       await until(() => app.ev(`document.querySelector('[data-found]')?.dataset.setting === '${id}'`), `${word}: setting`);
-      expect(await app.ev("(() => { const r = document.querySelector('[data-found]').getBoundingClientRect(); return r.height > 0 && r.top < innerHeight && r.bottom > 0; })()"), word).toBe(true);
+// Brought back in sight at the next image when a list grows above it.
+      await until(() => app.ev("(() => { const r = document.querySelector('[data-found]').getBoundingClientRect(); return r.height > 0 && r.top < innerHeight && r.bottom > 0; })()"), `${word}: in sight`, 1500);
     }
     await look('zzzz');
     expect(await text('[data-testid=adv-found]')).toContain('Aucun réglage');

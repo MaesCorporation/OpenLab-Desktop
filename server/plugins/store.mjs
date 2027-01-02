@@ -393,7 +393,7 @@ export class PluginBridge {
     this.pending = new Map();
   }
 
-  call(pluginId, tool, args, timeoutMs = 60_000) {
+  call(pluginId, tool, args, { signal } = {}) {
     const callId = crypto.randomUUID();
     const reached = this.sendToApp({ type: 'plugin_call', callId, pluginId, tool, args });
     if (!reached)
@@ -406,22 +406,24 @@ export class PluginBridge {
         )
       );
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      // It works as long as it needs: Stop ends the wait.
+      const stop = () => {
         this.pending.delete(callId);
-        reject(new Error(tr(`Le plugin « ${pluginId} » n’a pas répondu à temps.`, `The plugin “${pluginId}” did not answer in time.`)));
-      }, timeoutMs);
-      this.pending.set(callId, { pluginId, resolve, reject, timer });
+        reject(new Error('AbortError'));
+      };
+      signal?.addEventListener('abort', stop, { once: true });
+      this.pending.set(callId, { pluginId, resolve, reject, over: () => signal?.removeEventListener('abort', stop) });
     });
   }
 
   resolve(callId, { ok, result, error }) {
     const p = this.pending.get(String(callId));
     if (!p) return false;
-    clearTimeout(p.timer);
+    p.over();
     this.pending.delete(callId);
     if (ok) {
       const text = typeof result === 'string' ? result : JSON.stringify(result ?? null);
-      p.resolve(text.length > 20000 ? text.slice(0, 20000) + '…' : text);
+      p.resolve(text.length > 100_000 ? text.slice(0, 100_000) + '…' : text);
     } else p.reject(new Error(String(error || 'Erreur du plugin').slice(0, 500)));
     return true;
   }

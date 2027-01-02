@@ -1,0 +1,63 @@
+name: Créations
+
+# Three things made by OpenLab with a small model, asked as with the tiles of Code: a site, an application, a report. One
+# free machine of GitHub for each, a page being long to write without a graphics card. Nothing is published: files, answers and pictures are in the log and the artifacts.
+
+on:
+  push:
+    branches: [feat/1.3-harness-refonte]
+    paths: [.github/workflows/creations.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  creation:
+    name: ${{ matrix.kind }}-${{ matrix.time }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [site, app, report]
+        # Twice: one success may be luck.
+        time: [1, 2]
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      # The model answers without its long reflection, as in the comparisons.
+      LLAMA_MORE: --reasoning-budget 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Prepare the model
+        run: scripts/bench/neutral/machine.sh "$RUNNER_TEMP/banc"
+      - name: Make it
+        run: timeout 9000 node scripts/bench/creations.mjs ${{ matrix.kind }} http://127.0.0.1:8088/v1 "$RUNNER_TEMP/resultat"
+      - name: Look at it
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/resultat"
+          page=$(find dossier -name index.html | head -1)
+          if [ -n "$page" ]; then
+            # Served, as in OpenLab: opened as a file, a page cannot load its modules.
+            python3 -m http.server 8077 --bind 127.0.0.1 --directory "$(dirname "$page")" > /dev/null 2>&1 &
+            sleep 2
+            for size in 1280,900 390,844; do
+              google-chrome --headless --no-sandbox --hide-scrollbars --window-size=$size --virtual-time-budget=4000 --screenshot="vue-${size%,*}.png" "http://127.0.0.1:8077/index.html" > /dev/null 2>&1 || true
+            done
+          fi
+          if ls dossier/*.test.* dossier/**/*.test.* > /dev/null 2>&1; then (cd dossier && node --test > ../tests.txt 2>&1 || true); tail -12 tests.txt; fi
+          tar -cJf "$RUNNER_TEMP/traces.tar.xz" .
+          echo "=== traces ==="; base64 -w 3000 "$RUNNER_TEMP/traces.tar.xz"; echo "=== end ==="
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: creation-${{ matrix.kind }}-${{ matrix.time }}
+          path: ${{ runner.temp }}/resultat

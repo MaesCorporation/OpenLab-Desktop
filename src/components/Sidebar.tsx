@@ -8,6 +8,7 @@ import {
   Clock,
   Code2,
   FileText,
+  Folder,
   FolderKanban,
   Inbox,
   Layers,
@@ -29,6 +30,7 @@ import { ProfileMenu } from './ProfileMenu';
 import type { Conversation, NavView, AppSettings, AppMode, Project } from '../types';
 import { OpenLabLogo } from './OpenLabLogo';
 import { AgentAvatar } from './agents/shared';
+import { baseName } from './FolderAccess';
 import { ProjectIcon } from './projects/shared';
 import { btn, CountBadge } from './ui';
 
@@ -50,11 +52,14 @@ interface SidebarProps {
   onOpenProject: (id: string | null) => void;
   onNewProject: () => void;
   conversations: Conversation[];
+  /** Conversations that wait for an answer of the user, and those being answered. */
+  busy?: { asks: string[]; running: string[] };
   /** Requests and messages waiting for the user. */
   activityCount?: number;
   activeConversationId: string | null;
   onSelectConversation: (id: string) => void;
-  onNewChat: () => void;
+  /** In Code, a session can start in a folder already used: it is asked for again. */
+  onNewChat: (folder?: string) => void;
   onDeleteConversation: (id: string) => void;
   onPinConversation: (id: string, pinned: boolean) => void;
   onOpenSearch: () => void;
@@ -96,6 +101,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenProject,
   onNewProject,
   conversations,
+  busy,
   activityCount = 0,
   activeConversationId,
   onSelectConversation,
@@ -141,9 +147,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     window.addEventListener('pointerup', up);
   };
 
-  const navItems: Array<{ id: NavView; label: string; icon: React.ReactNode; hint?: string }> = [
+  const code = mode === 'code';
+  const newLabel = code ? tx('Nouvelle session', 'New session') : t('sidebar.new');
+  const allItems: Array<{ id: NavView; label: string; icon: React.ReactNode; hint?: string }> = [
     { id: 'agents', label: t('sidebar.agents'), icon: <Bot className="w-4 h-4" />, hint: keys.agents },
-    { id: 'studies', label: t('sidebar.studies'), icon: <ChartNoAxesColumn className="w-4 h-4" /> },
     { id: 'activity', label: t('sidebar.activity'), icon: <Inbox className="w-4 h-4" />, hint: keys.activity },
     { id: 'projects', label: t('sidebar.projects'), icon: <FolderKanban className="w-4 h-4" /> },
     { id: 'tasks', label: t('sidebar.tasks'), icon: <Clock className="w-4 h-4" /> },
@@ -151,6 +158,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'goals', label: t('sidebar.goals'), icon: <Brain className="w-4 h-4" />, hint: keys.memory },
     { id: 'plugins', label: t('sidebar.plugins'), icon: <Plug className="w-4 h-4" /> },
   ];
+  // Code holds what serves a session, and the projects and the Library as in Chat. What waits for the user is never hidden.
+  const navItems = code ? allItems.filter((i) => i.id === 'projects' || i.id === 'tasks' || i.id === 'artifacts' || i.id === 'plugins' || (i.id === 'activity' && activityCount > 0)) : allItems;
   const tip = (label: string, combo?: string) => (combo ? `${label} (${formatCombo(combo)})` : label);
 
   const profileMenu = (
@@ -184,7 +193,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button onClick={onToggleSidebar} title={tip(t('sidebar.expand'), keys.sidebar)} aria-label={t('sidebar.expand')} className={`${btn.icon} !w-9 !h-9`}>
           <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
         </button>
-        <button onClick={onNewChat} title={tip(t('sidebar.new'), keys.newChat)} aria-label={t('sidebar.new')} className={`${btn.icon} !w-9 !h-9`}>
+        <button onClick={() => onNewChat()} title={tip(newLabel, keys.newChat)} aria-label={newLabel} className={`${btn.icon} !w-9 !h-9`}>
           <Plus className="w-4 h-4" aria-hidden="true" />
         </button>
         <button onClick={onOpenSearch} title={tip(t('sidebar.search'), keys.search)} aria-label={t('sidebar.search')} className={`${btn.icon} !w-9 !h-9 mb-1.5`}>
@@ -217,7 +226,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </aside>
     );
 
-  const displayed = showAll ? conversations : conversations.filter((c, i) => c.pinned || i < RECENT);
+  const mine = conversations.filter((c) => (c.mode === 'code') === code);
+  const displayed = showAll ? mine : mine.filter((c, i) => c.pinned || i < RECENT);
+  // Code: one heading for each folder, the last one used first.
+  const byFolder = new Map<string, Conversation[]>();
+  if (code) for (const c of displayed) byFolder.set(c.folder || '', [...(byFolder.get(c.folder || '') || []), c]);
 
   const convIcon = (c: Conversation) => {
     if (c.agent_id && c.agent_name) return <AgentAvatar agent={{ name: c.agent_name, avatar: c.agent_avatar, status: c.agent_status }} size={20} />;
@@ -226,6 +239,49 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (c.icon_type === 'project' || c.project_id) return <FileText className={cls} aria-hidden="true" />;
     if (c.mode === 'code') return <Code2 className={cls} aria-hidden="true" />;
     return <MessageSquare className={cls} aria-hidden="true" />;
+  };
+
+  const item = (c: Conversation) => {
+              const isSelected = activeView === 'chat' && activeConversationId === c.id;
+              const title = c.title || 'Discussion';
+              const pin = t(c.pinned ? 'sidebar.unpin' : 'sidebar.pin');
+              return (
+                <li key={c.id} className={`group relative flex items-center ${row} ${isSelected ? selected : idle}`}>
+                  <button
+                    onClick={() => onSelectConversation(c.id)}
+                    aria-current={isSelected ? 'page' : undefined}
+                    title={title}
+                    className="flex-1 min-w-0 flex items-center gap-2 px-2.5 py-1.5 rounded-[var(--radius-control)] text-left"
+                  >
+                    {convIcon(c)}
+                    <span className={`truncate ${c.unread ? 'text-[var(--text-primary)] font-medium' : ''}`}>{title}</span>
+                    {!isSelected && busy?.asks.includes(c.id) ? (
+                      <span className="ml-auto w-2 h-2 shrink-0 rounded-full bg-[var(--warning)] group-hover:invisible" data-testid="conversation-asks" role="img" aria-label={tx('Attend votre réponse', 'Waits for your answer')} title={tx('Attend votre réponse', 'Waits for your answer')} />
+                    ) : !isSelected && busy?.running.includes(c.id) ? (
+                      <span className="ml-auto w-2 h-2 shrink-0 rounded-full bg-[var(--success)] animate-pulse group-hover:invisible" data-testid="conversation-running" role="img" aria-label={tx('En cours', 'Running')} title={tx('En cours', 'Running')} />
+                    ) : null}
+                    {Boolean(c.unread) && (
+                      <span className="ml-auto group-hover:invisible">
+                        <CountBadge n={c.unread!} label={tx(`${c.unread} message(s) non lu(s)`, `${c.unread} unread message(s)`)} testId="conversation-unread" />
+                      </span>
+                    )}
+                    {!c.unread && c.pinned && <Pin className="w-3 h-3 ml-auto shrink-0 text-[var(--text-muted)] group-hover:invisible" aria-label={tx('Épinglée', 'Pinned')} />}
+                  </button>
+                  <span className="absolute right-0.5 flex rounded-[var(--radius-control)] bg-[var(--bg-surface)] opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+                    <button onClick={() => onPinConversation(c.id, !c.pinned)} title={pin} aria-label={`${pin} : ${title}`} className={btn.icon}>
+                      {c.pinned ? <PinOff className="w-3.5 h-3.5" aria-hidden="true" /> : <Pin className="w-3.5 h-3.5" aria-hidden="true" />}
+                    </button>
+                    <button
+                      onClick={() => onDeleteConversation(c.id)}
+                      title={t('sidebar.delete')}
+                      aria-label={`${t('sidebar.delete')} : ${title}`}
+                      className={`${btn.icon} hover:!text-[var(--danger)]`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </span>
+                </li>
+              );
   };
 
   return (
@@ -262,12 +318,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ))}
         </div>
         <button
-          onClick={onNewChat}
-          title={tip(t('sidebar.new'), keys.newChat)}
+          onClick={() => onNewChat()}
+          title={tip(newLabel, keys.newChat)}
           className={`mt-2 w-full flex items-center gap-2.5 px-2.5 py-1.5 ${row} text-[var(--text-primary)] font-medium hover:bg-[var(--bg-elevated)]`}
         >
           <Plus className="w-4 h-4" aria-hidden="true" />
-          <span>{t('sidebar.new')}</span>
+          <span>{newLabel}</span>
         </button>
         <button onClick={onOpenSearch} className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 ${row} ${idle}`}>
           <Search className="w-4 h-4" aria-hidden="true" />
@@ -345,57 +401,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       <Slot id="sidebar.sections" className="mt-3 px-2.5" />
       <h2 data-ol-slot="sidebar.recents" className="shrink-0 mt-4 px-5 text-[11px] font-medium text-[var(--text-muted)]">
-        {t('sidebar.recents')}
+        {code ? 'Sessions' : t('sidebar.recents')}
       </h2>
 
       <div className="flex-1 min-h-0 overflow-y-auto px-2.5 mt-1 pb-2" data-testid="recents">
         {displayed.length === 0 ? (
-          <p className="px-2.5 py-2 text-xs text-[var(--text-muted)]">{t('sidebar.noRecents')}</p>
+          <p className="px-2.5 py-2 text-xs text-[var(--text-muted)]">{code ? tx('Aucune session pour l’instant', 'No session yet') : t('sidebar.noRecents')}</p>
         ) : (
-          <ul className="space-y-px">
-            {displayed.map((c) => {
-              const isSelected = activeView === 'chat' && activeConversationId === c.id;
-              const title = c.title || 'Discussion';
-              const pin = t(c.pinned ? 'sidebar.unpin' : 'sidebar.pin');
-              return (
-                <li key={c.id} className={`group relative flex items-center ${row} ${isSelected ? selected : idle}`}>
-                  <button
-                    onClick={() => onSelectConversation(c.id)}
-                    aria-current={isSelected ? 'page' : undefined}
-                    title={title}
-                    className="flex-1 min-w-0 flex items-center gap-2 px-2.5 py-1.5 rounded-[var(--radius-control)] text-left"
-                  >
-                    {convIcon(c)}
-                    <span className={`truncate ${c.unread ? 'text-[var(--text-primary)] font-medium' : ''}`}>{title}</span>
-                    {Boolean(c.unread) && (
-                      <span className="ml-auto group-hover:invisible">
-                        <CountBadge n={c.unread!} label={tx(`${c.unread} message(s) non lu(s)`, `${c.unread} unread message(s)`)} testId="conversation-unread" />
-                      </span>
-                    )}
-                    {!c.unread && c.pinned && <Pin className="w-3 h-3 ml-auto shrink-0 text-[var(--text-muted)] group-hover:invisible" aria-label={tx('Épinglée', 'Pinned')} />}
-                  </button>
-                  <span className="absolute right-0.5 flex rounded-[var(--radius-control)] bg-[var(--bg-surface)] opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-                    <button onClick={() => onPinConversation(c.id, !c.pinned)} title={pin} aria-label={`${pin} : ${title}`} className={btn.icon}>
-                      {c.pinned ? <PinOff className="w-3.5 h-3.5" aria-hidden="true" /> : <Pin className="w-3.5 h-3.5" aria-hidden="true" />}
+          [...(code ? byFolder : new Map([['', displayed]]))].map(([folder, list]) => (
+            <section key={folder} data-testid={code ? 'folder-group' : undefined} className={code ? 'mb-2' : undefined}>
+              {code && (
+                <div className="group/folder flex items-center gap-2 pl-2.5 h-7 text-[11px] font-medium text-[var(--text-secondary)]" title={folder || undefined}>
+                  <Folder className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <h3 className="min-w-0 flex-1 truncate">{folder ? baseName(folder) : tx('Sans dossier', 'No folder')}</h3>
+                  {folder && (
+                    <button onClick={() => onNewChat(folder)} title={tx('Nouvelle session dans ce dossier', 'New session in this folder')} aria-label={tx(`Nouvelle session dans ${baseName(folder)}`, `New session in ${baseName(folder)}`)} className={`${btn.icon} mr-0.5`}>
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
-                    <button
-                      onClick={() => onDeleteConversation(c.id)}
-                      title={t('sidebar.delete')}
-                      aria-label={`${t('sidebar.delete')} : ${title}`}
-                      className={`${btn.icon} hover:!text-[var(--danger)]`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+                  )}
+                </div>
+              )}
+              <ul className="space-y-px">{list.map(item)}</ul>
+            </section>
+          ))
         )}
-        {conversations.length > RECENT && (
+        {mine.length > RECENT && (
           <button onClick={() => setShowAll(!showAll)} aria-expanded={showAll} className={`w-full flex items-center gap-1.5 px-2.5 py-1.5 ${row} !text-xs ${idle}`}>
             <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAll ? 'rotate-180' : ''}`} aria-hidden="true" />
-            <span>{showAll ? t('sidebar.showLess') : `${t('sidebar.showAll')} (${conversations.length})`}</span>
+            <span>{showAll ? t('sidebar.showLess') : `${t('sidebar.showAll')} (${mine.length})`}</span>
           </button>
         )}
       </div>

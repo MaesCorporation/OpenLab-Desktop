@@ -39,8 +39,13 @@ module.exports = {
     grantFileProtocolExtraPrivileges: false,
   },
   win: {
-    target: [{ target: 'nsis', arch: ['x64', 'arm64'] }],
+    // The zip runs without being installed, its data beside it (electron/data-dir.cjs).
+    target: [
+      { target: 'nsis', arch: ['x64', 'arm64'] },
+      { target: 'zip', arch: ['x64'] },
+    ],
     icon: 'build/icon.png',
+    artifactName: '${productName}-Portable-${version}-${arch}.${ext}',
   },
   nsis: {
     oneClick: false,
@@ -51,14 +56,18 @@ module.exports = {
     artifactName: '${productName}-Setup-${version}-${arch}.${ext}',
   },
   mac: {
-    target: [{ target: 'dmg', arch: ['arm64', 'x64'] }],
+    target: [
+      { target: 'dmg', arch: ['arm64', 'x64'] },
+      { target: 'zip', arch: ['arm64', 'x64'] },
+    ],
     category: 'public.app-category.developer-tools',
     icon: 'build/icon.png',
     hardenedRuntime: true,
     entitlements: 'build/entitlements.mac.plist',
     entitlementsInherit: 'build/entitlements.mac.plist',
     extendInfo: { NSMicrophoneUsageDescription: 'Dictation: your voice is transcribed on this computer.' },
-    artifactName: '${productName}-${version}-${arch}.${ext}',
+    // « Mac » in the name: its zip was taken for the one of Windows.
+    artifactName: '${productName}-Mac-${version}-${arch}.${ext}',
   },
   linux: {
     target: [

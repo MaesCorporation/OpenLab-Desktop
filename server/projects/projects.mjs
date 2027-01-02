@@ -1,4 +1,4 @@
-// A project gathers chats, agents, artifacts, documents, studies and tasks. It locks nothing in: an agent
+// A project gathers chats, agents, artifacts, documents and tasks. It locks nothing in: an agent
 // of a project stays in the recent chats, and what leaves a project is not erased.
 // HTTP routes at the end. The caller is already authenticated.
 import { redactText } from '../proactive/policy.mjs';
@@ -12,8 +12,8 @@ const fail = (message, status = 400) => Object.assign(new Error(message), { stat
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 export class Projects {
-  constructor({ db, rag, agents, studies, originals = null, secrets = () => [], onChange = () => {} }) {
-    Object.assign(this, { store: db, sql: db.db, rag, agents, studies, originals, secrets, onChange });
+  constructor({ db, rag, agents, originals = null, secrets = () => [], onChange = () => {} }) {
+    Object.assign(this, { store: db, sql: db.db, rag, agents, originals, secrets, onChange });
   }
 
   need(id) {
@@ -42,7 +42,6 @@ export class Projects {
       project,
       conversations: this.sql.prepare("SELECT id, title, created_at, updated_at FROM conversations WHERE project_id = ? AND hidden = 0 AND agent_id = '' ORDER BY updated_at DESC").all(id),
       artifacts: this.store.listArtifacts().filter((a) => a.project_id === id),
-      studies: this.studies.list(id),
       journal: this.journal(id),
     };
   }
@@ -126,11 +125,11 @@ export class Projects {
 }
 
 /**
- * @param {{projects:Projects, studies:object, packages:object}} deps
+ * @param {{projects:Projects, packages:object}} deps
  * @returns {(r:{method:string, path:string[], body:(limit?:number)=>Promise<object>, desktopOnly:()=>void}) => Promise<object|null>}
  *   `path`: what follows /api/ ; null: not one of these routes
  */
-export function createProjectRoutes({ projects, studies, packages }) {
+export function createProjectRoutes({ projects, packages }) {
   return async ({ method, path: [root, id, action], body, desktopOnly }) => {
     const get = method === 'GET';
     const post = method === 'POST';
@@ -155,24 +154,12 @@ export function createProjectRoutes({ projects, studies, packages }) {
       else if (action === 'notes') await projects.note(id, await body());
       else if (action === 'decisions') projects.decide(id, (await body()).text);
       else if (action === 'artifacts') return { artifact: projects.artifact(id, await body()) };
-      else if (action === 'studies') return { study: studies.save(id, { ...(await body()), id: undefined }) };
       else return null;
       return { ...projects.detail(id), projects: projects.store.listProjects() };
     }
     if (root === 'documents' && id && !action) {
       if (get) return { document: projects.document(id) };
       if (post) return projects.detail(projects.share(id, (await body()).in_context === true));
-    }
-    if (root === 'studies' && id) {
-      if (get && !action) return { study: studies.get(id) };
-      if (get && action === 'report') return studies.report(id);
-      if (method === 'DELETE' && !action) return studies.remove(id), { ok: true };
-      if (!post) return null;
-      if (!action) return { study: studies.save('', { ...(await body()), id }) };
-      if (action === 'start') return { study: studies.start(id) };
-      if (action === 'stop') return studies.stop(id), { study: studies.get(id) };
-      if (action === 'duplicate') return { study: studies.duplicate(id) };
-      if (action === 'rate') return { study: studies.rate(id, await body()) };
     }
     return null;
   };

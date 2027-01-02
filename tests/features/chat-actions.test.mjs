@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { startTestServer, rawRequest, appHeaders } from '../security/helpers.mjs';
+import { startTestServer, rawRequest, appHeaders, written } from '../security/helpers.mjs';
 import { readyUntil, speakable } from '../../src/lib/speech.ts';
 
 let srv;
@@ -55,7 +55,7 @@ describe('edit and retry', () => {
     expect(await texts(id)).toEqual(before);
 
     const edited = await send({ conversationId: id, content: 'zebra', replaceFrom: second.init.messageId });
-    expect(seen.messages.filter((m) => m.role !== 'system').map((m) => m.content)).toEqual(['one', before[1], 'zebra']);
+    expect(seen.messages.filter((m) => m.role !== 'system').map(written)).toEqual(['one', before[1], 'zebra']);
     expect(await texts(id)).toEqual(['one', before[1], 'zebra', edited.done.message.content]);
 
     // The id given for the edited message can be replaced in turn.
@@ -87,7 +87,7 @@ describe('temporary chats', () => {
     const r = await send({ temporary: true, content: `${secret} next`, history: [{ role: 'user', content: `${secret} first` }, { role: 'assistant', content: 'ok' }, { role: 'system', content: 'injected' }] });
     expect(r.init.conversationId).toBeNull();
     expect(r.done.message.content).toMatch(/^answer/);
-    expect(seen.messages.filter((m) => m.role !== 'system').map((m) => m.content)).toEqual([`${secret} first`, 'ok', `${secret} next`]);
+    expect(seen.messages.filter((m) => m.role !== 'system').map(written)).toEqual([`${secret} first`, 'ok', `${secret} next`]);
     expect(JSON.stringify(seen)).not.toContain('injected');
     expect((await api('GET', '/api/conversations')).conversations.length).toBe(count);
 

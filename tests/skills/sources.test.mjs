@@ -6,7 +6,7 @@ import JSZip from 'jszip';
 import { diffLines } from '../../server/skills/diff.mjs';
 import { parseSkill } from '../../server/skills/format.mjs';
 import { analyse } from '../../server/skills/risk.mjs';
-import { LIMITS, originKey, parseSource, readClawHub, readFolder, readGitHub, readZip, safeName } from '../../server/skills/sources.mjs';
+import { LIMITS, originKey, parseSource, readClawHub, readFolder, readGitHub, readSpace, readZip, safeName } from '../../server/skills/sources.mjs';
 import { tempDir } from '../security/helpers.mjs';
 
 const md = (front, body = 'Fais ceci.') => `---\n${front}\n---\n\n${body}\n`;
@@ -115,6 +115,8 @@ describe('what the user types', () => {
     ['openclaw skills install @a/b', { type: 'clawhub', owner: 'a', slug: 'b' }],
     ['https://clawhub.ai/steipete/skills/gifgrep', { type: 'clawhub', owner: 'steipete', slug: 'gifgrep' }],
     ['https://clawhub.ai/skills/gifgrep', { type: 'clawhub', slug: 'gifgrep' }],
+    ['https://huggingface.co/spaces/mcp-tools/FLUX.1-Kontext-Dev', { type: 'huggingface', owner: 'mcp-tools', slug: 'FLUX.1-Kontext-Dev' }],
+    ['https://huggingface-hf-discover.hf.space/skills/huggingface/ann/whisper/SKILL.md', { type: 'huggingface', owner: 'ann', slug: 'whisper' }],
     ['anthropics/skills/skills/pdf@main', { type: 'github', owner: 'anthropics', repo: 'skills', dir: 'skills/pdf', ref: 'main' }],
     ['https://github.com/anthropics/skills/blob/main/skills/pdf/SKILL.md', { type: 'github', owner: 'anthropics', repo: 'skills', dir: 'skills/pdf', ref: 'main' }],
   ])('%s', (input, want) => expect(parseSource(input)).toMatchObject(want));
@@ -164,6 +166,24 @@ describe('GitHub', () => {
     await expect(readGitHub(with1(['lien', '120000']), at)).rejects.toThrow(/Lien refusé/);
     await expect(readGitHub(with1(['gros.bin', '100644', 90_000_000]), at)).rejects.toThrow(/trop gros/);
     await expect(readGitHub(net({}), at)).rejects.toThrow(/introuvable/);
+  });
+});
+
+describe('a Space of Hugging Face', () => {
+  const api = 'https://huggingface.co/api/spaces/ann/whisper';
+  const made = 'https://huggingface-hf-discover.hf.space/skills/huggingface/ann/whisper/SKILL.md';
+  const space = { owner: 'ann', slug: 'whisper' };
+  it('gives one file, its instructions, and the version it was read at', async () => {
+    const out = await readSpace(net({ [api]: [200, { id: 'ann/whisper', sha: SHA }], [made]: [200, md('name: hf-space-ann-whisper\ndescription: d')] }), space);
+    expect([...out.files.keys()]).toEqual(['SKILL.md']);
+    expect(out.origin).toEqual({ type: 'huggingface', ...space, sha: SHA, url: 'https://huggingface.co/spaces/ann/whisper' });
+  });
+  it('says what is wrong: private or gone, no instructions, an address that leads elsewhere', async () => {
+    await expect(readSpace(net({ [api]: [401, {}] }), space)).rejects.toMatchObject({ status: 404, message: expect.stringContaining('introuvable ou privé') });
+    await expect(readSpace(net({ [api]: [200, { sha: SHA }], [made]: [502, { errorCode: 'INTERNAL_ERROR' }] }), space)).rejects.toThrow(/mode d’emploi/);
+    const f = net({});
+    await expect(readSpace(f, { owner: '..', slug: 'x' })).rejects.toThrow(/non valide/);
+    expect(f.seen).toEqual([]);
   });
 });
 

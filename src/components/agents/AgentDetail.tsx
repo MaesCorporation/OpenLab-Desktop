@@ -352,7 +352,6 @@ const Settings: React.FC<{ agent: Agent; onReload: () => void; models: AIModel[]
       {section(
         tx('Journal de sa liberté', 'Journal of its freedom'),
         <JournalPanel
-          kind="agent"
           id={agent.id}
           freedom={agent.freedom}
           rules={Object.values(agent.perms).filter((r) => typeof r === 'object').length}

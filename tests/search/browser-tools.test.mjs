@@ -43,7 +43,7 @@ function fakeBrowser() {
     emit: (event) => listeners.forEach((fn) => fn(event)),
     ask: async (op, a = {}) => {
       if (op === 'download') return (done.push(['download', a.url]), { started: true });
-      if (op === 'open') return (done.push(['open', a.url]), (page.url = a.url), { tab: 1 });
+      if (op === 'open') return (done.push(['open', a.url, ...(a.own ? ['own'] : [])]), (page.url = a.url), { tab: 1 });
       if (op === 'snapshot') return { tab: 1, url: page.url, title: page.title, items: page.items, text: page.text, check: false, password: true };
       if (op === 'describe') {
         if (!els[a.ref]) throw Object.assign(new Error('stale'), { code: 'stale' });
@@ -318,7 +318,7 @@ describe('an agent in the browser', () => {
       'C’est fait, je me suis inscrit et j’ai payé.',
     ];
     const { api, srv } = await start((_b, n) => calls[Math.min(n - 1, 3)]);
-    const sent = api('POST', '/api/chat/send', { content: 'Inscris-moi et paie', model: 'fake:m' });
+    const sent = api('POST', '/api/chat/send', { content: 'Inscris-moi et paie', model: 'fake:m', executionMode: 'Demander' });
     // Both acts are asked, one after the other: both refused.
     for (let n = 0; n < 2; n++) {
       const asked = await until(async () => (await api('GET', '/api/tools/approvals')).approvals[0], 'consent');

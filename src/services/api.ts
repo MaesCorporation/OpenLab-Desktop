@@ -1,7 +1,13 @@
 import { tx } from '../i18n';
 import type {
+  CodeSession, MadeInFolder,
+  Subscription,
+  SubscriptionPlan,
+  GitHubAccount,
+  GitHubState,
+  DiffView,
   Attachment,
-  ResearchCatalog,
+  ResearchRole,
   FilePreviewData,
   FileAbout,
   FileModel,
@@ -11,15 +17,12 @@ import type {
   SandboxBox,
   SandboxRun,
   SandboxState,
-  ResearchStudy,
-  ResearchSummary,
   Agent,
   AgentComparison,
   AgentFiles,
   AgentKnobs,
   AgentReplay,
   AgentTracking,
-  AnswerTrace,
   DiffLine,
   AgentEvaluation,
   AgentStoredDraft,
@@ -55,7 +58,6 @@ import type {
   SkillSource,
   SkillText,
   SourcesData,
-  Study,
   TelegramStatus,
   ToolApproval,
   ToolGrant,
@@ -340,6 +342,8 @@ export async function saveSetting(key: string, value: unknown) {
   }
 }
 
+const favicons = new Map<string, Promise<string>>();
+
 export const api = {
   /** Exchange a 6-digit pairing code for a personal device token (remote devices only). */
   async pair(code: string, deviceName: string): Promise<void> {
@@ -425,9 +429,6 @@ export const api = {
     request<{ text: string; pages: number | null; note: string; scanned?: boolean }>('/api/attachments/text', { method: 'POST', body: JSON.stringify(body) }),
   convertMedia: (id: string, name: string, signal?: AbortSignal) =>
     request<{ id: string; name: string }>('/api/attachments/convert', { method: 'POST', body: JSON.stringify({ id, name }), signal }),
-  /** A photo, a video or a scanned document as text, by a model that sees. */
-  describeMedia: (attachment: Attachment, model: string, signal?: AbortSignal) =>
-    request<{ text: string; model: string }>('/api/attachments/describe', { method: 'POST', body: JSON.stringify({ attachment, model }), signal }),
   transcribeReady: () => request<{ ready: boolean }>('/api/transcribe'),
   transcribe: (wav: string, signal?: AbortSignal) => request<{ text: string }>('/api/transcribe', { method: 'POST', body: JSON.stringify({ wav }), signal }),
   localModels: (refresh = false) => request<LocalModelsState>(`/api/local-models${refresh ? '?refresh=1' : ''}`),
@@ -452,6 +453,18 @@ export const api = {
   listConversations: () => request<{ conversations: any[] }>('/api/conversations'),
   getConversation: (id: string) => request<{ conversation: any }>(`/api/conversations/${id}`),
   createConversation: (data: any) => request<{ conversation: any }>('/api/conversations', { method: 'POST', body: JSON.stringify(data) }),
+  /** The picture of a site, asked once and kept while the window is open; '' when there is none. */
+  favicon: (host: string): Promise<string> => {
+    if (!favicons.has(host))
+      favicons.set(
+        host,
+        fetch(`/api/favicon?host=${encodeURIComponent(host)}`, { headers: authHeaders() })
+          .then((r) => (r.status === 200 ? r.blob() : null))
+          .then((b) => (b?.size ? URL.createObjectURL(b) : ''))
+          .catch(() => '')
+      );
+    return favicons.get(host)!;
+  },
   updateConversation: (id: string, patch: any) => request<{ conversation: any }>(`/api/conversations/${id}`, { method: 'POST', body: JSON.stringify(patch) }),
   deleteConversation: (id: string) => request(`/api/conversations/${id}`, { method: 'DELETE' }),
   searchMessages: (q: string) => request<{ results: any[]; files?: { path: string; snippet: string }[] }>(`/api/search?q=${encodeURIComponent(q)}`),
@@ -487,12 +500,6 @@ export const api = {
   createApiToken: (t: { name: string; scopes: string[]; days: number }) => post<{ token: string; item: any }>('/api/api-tokens', t),
   revokeApiToken: (id: string) => request<{ tokens: any[] }>(`/api/api-tokens/${id}`, { method: 'DELETE' }),
   prepareMcp: () => post<{ file: string; url: string }>('/api/api-tokens/mcp', {}),
-  study: (id: string) => request<{ study: Study }>(`/api/studies/${id}`),
-  saveStudy: (projectId: string, s: Partial<Study>) => post<{ study: Study }>(s.id ? `/api/studies/${s.id}` : `/api/projects/${projectId}/studies`, s),
-  studyAction: (id: string, action: 'start' | 'stop' | 'duplicate') => post<{ study: Study }>(`/api/studies/${id}/${action}`, {}),
-  rateAnswer: (id: string, result: string, rating: string) => post<{ study: Study }>(`/api/studies/${id}/rate`, { result, rating }),
-  studyReport: (id: string) => request<{ filename: string; markdown: string; data: unknown }>(`/api/studies/${id}/report`),
-  deleteStudy: (id: string) => request<{ ok: boolean }>(`/api/studies/${id}`, { method: 'DELETE' }),
   deleteProject: (id: string) => request<{ projects: any[] }>(`/api/projects/${id}`, { method: 'DELETE' }),
   uploadProjectDoc: (projectId: string, doc: any) =>
     request<{ projects: any[] }>(`/api/projects/${projectId}/documents`, { method: 'POST', body: JSON.stringify(doc) }),
@@ -500,8 +507,10 @@ export const api = {
   searchProjectKnowledge: (projectId: string, q: string) =>
     request<{ results: Array<{ filename: string; score: number; content: string }> }>(`/api/projects/${projectId}/search?q=${encodeURIComponent(q)}`),
 
-  catalogSkills: (q: string) => request<{ items: CatalogSkill[] }>(`/api/catalog/skills?q=${encodeURIComponent(q)}`),
-  catalogMcp: (q: string) => request<{ items: CatalogMcp[] }>(`/api/catalog/mcp?q=${encodeURIComponent(q)}`),
+  catalogSkills: (q: string, from = '') => request<{ items: CatalogSkill[] }>(`/api/catalog/skills?q=${encodeURIComponent(q)}${from && `&from=${from}`}`),
+  catalogMcp: (q: string, from = '') => request<{ items: CatalogMcp[] }>(`/api/catalog/mcp?q=${encodeURIComponent(q)}${from && `&from=${from}`}`),
+  /** Discover and Banyan, added once and started. `tools`: the groups to give to an agent. */
+  addHuggingFace: () => request<{ servers: any[]; tools: string[]; failed: { name: string; error: string }[] }>('/api/mcp/huggingface', { method: 'POST' }),
   saveMCP: (srv: any) => request<{ servers: any[] }>('/api/mcp', { method: 'POST', body: JSON.stringify(srv) }),
   deleteMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}`, { method: 'DELETE' }),
   startMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}/start`, { method: 'POST' }),
@@ -609,8 +618,8 @@ export const api = {
   previewAgent: (spec: object) => post<{ text: string }>('/api/proactive/agents/preview', spec),
   testAgent: (body: { key: string; spec: object; prompt?: string }) => post<AgentTrial>('/api/proactive/agents/test', body),
   stopTrial: (key: string) => post<{ ok: boolean }>('/api/proactive/agents/stop', { key }),
-  freedomJournal: (kind: 'agent' | 'study', id: string) => request<FreedomJournal>(`${kind === 'agent' ? '/api/proactive/agents' : '/api/research'}/${id}/journal`),
-  takeBack: (kind: 'agent' | 'study', id: string) => post<object>(`${kind === 'agent' ? '/api/proactive/agents' : '/api/research'}/${id}/take-back`, {}),
+  freedomJournal: (id: string) => request<FreedomJournal>(`/api/proactive/agents/${id}/journal`),
+  takeBack: (id: string) => post<object>(`/api/proactive/agents/${id}/take-back`, {}),
   agentDrafts: () => request<{ drafts: AgentStoredDraft[] }>('/api/proactive/agents/drafts'),
   saveAgentDraft: (id: string, spec: object) => post<{ id: string; drafts: AgentStoredDraft[] }>('/api/proactive/agents/drafts', { id, spec }),
   removeAgentDraft: (id: string) => post<{ drafts: AgentStoredDraft[] }>('/api/proactive/agents/drafts', { remove: id }),
@@ -660,19 +669,9 @@ export const api = {
   importWorkspace: (dataBase64: string) =>
     request<WorkspaceStatus & { report: { added: string[]; merged: string[]; aside: string[]; refused: string[] } }>('/api/proactive/workspace/import', { method: 'POST', body: JSON.stringify({ dataBase64 }) }),
 
-  // Studies led by a team
-  listResearch: () => request<{ studies: ResearchSummary[] }>('/api/research'),
-  getResearch: (id: string) => request<{ study: ResearchStudy }>(`/api/research/${id}`),
-  researchRoles: () => request<ResearchCatalog>('/api/research/roles'),
-  createResearch: (body: object) => post<{ study: ResearchStudy }>('/api/research', body),
-  changeResearch: (id: string, action: 'start' | 'continue' | 'extend' | 'retry' | 'pause' | 'stop' | 'relaunch' | 'say' | 'member' | 'model' | 'freedom' | 'project' | 'document' | 'settle', body: object = {}) => post<{ study: ResearchStudy }>(`/api/research/${id}/${action}`, body),
-  deleteResearch: (id: string) => request<{ ok: boolean }>(`/api/research/${id}`, { method: 'DELETE' }),
-  researchReport: (id: string) => request<{ markdown: string; html: string }>(`/api/research/${id}/report`),
-  researchTrace: (id: string, event: number) => request<{ trace: AnswerTrace }>(`/api/research/${id}/trace/${event}`),
-  researchFile: (id: string, name: string) => request<{ name: string; content: string }>(`/api/research/${id}/files/${encodeURIComponent(name)}`),
-  describeSpecialist: (text: string, model: string) => post<{ specialist: ResearchDraftMember }>('/api/research/specialist', { text, model }),
-  saveResearchTeam: (name: string, team: ResearchDraftMember[]) => post<{ teams: ResearchCatalog['teams'] }>('/api/research/teams', { name, team }),
-  deleteResearchTeam: (id: string) => request<{ teams: ResearchCatalog['teams'] }>(`/api/research/teams/${id}`, { method: 'DELETE' }),
+  // Ready-made helpers of an agent
+  researchRoles: () => request<{ base: ResearchRole[]; experts: ResearchRole[] }>('/api/specialists'),
+  describeSpecialist: (text: string, model: string) => post<{ specialist: ResearchDraftMember }>('/api/specialists', { text, model }),
   // Closed boxes for programs, and the files kept from them
   sandbox: () => request<SandboxState>('/api/sandbox'),
   checkSandbox: () => post<SandboxState>('/api/sandbox/check', {}),
@@ -717,11 +716,25 @@ export const api = {
   resolveApproval: (id: string, decision: 'allow' | 'deny', grant?: GrantRequest) =>
     request<{ ok: boolean }>(`/api/tools/approvals/${id}`, { method: 'POST', body: JSON.stringify({ decision, grant }) }),
 
-  codeInfo: () => request<{ branch: string; testCommand: string }>('/api/code/info'),
-  getCodeTree: (folder?: string) => request<{ folder: string; tree: any[] }>(`/api/code/tree${folder ? `?folder=${encodeURIComponent(folder)}` : ''}`),
-  readCodeFile: (path: string) => request<{ path: string; content: string }>(`/api/code/file?path=${encodeURIComponent(path)}`),
-  approveDiff: (id: string) => request(`/api/code/diff/${id}/approve`, { method: 'POST' }),
-  rejectDiff: (id: string) => request(`/api/code/diff/${id}/reject`, { method: 'POST' }),
+  checkFolder: (path: string) => post<{ ok: boolean; why: string; name: string }>('/api/code/folder/check', { path }),
+  answerFolder: (id: string, path: string, access: 'read' | 'write' | null) => post<{ ok: boolean }>('/api/code/folder/answer', { id, path, access }),
+  subscriptions: (fresh = false) => request<{ subscriptions: Subscription[] }>(`/api/subscriptions${fresh ? '?fresh=1' : ''}`),
+  subscriptionPlan: (id: string) => request<SubscriptionPlan>(`/api/subscriptions/${id}/plan`),
+  subscriptionDo: (id: string, what: 'start' | 'cancel' | 'remove') => post<{ subscriptions: Subscription[] }>(`/api/subscriptions/${id}/${what}`, {}),
+  codeMade: () => request<{ made: MadeInFolder[] }>('/api/code/made'),
+  codePage: (id: string) => request<{ url: string }>(`/api/code/session/${id}/page`),
+  codeSession: (id: string) => request<CodeSession>(`/api/code/session/${id}`),
+  codeDiff: (id: string, path: string) => request<{ diff: DiffView & { binary?: boolean } }>(`/api/code/session/${id}/diff?path=${encodeURIComponent(path)}`),
+  codeFiles: (id: string) => request<{ files: string[] }>(`/api/code/session/${id}/files`),
+  codeFile: (id: string, path: string) => request<{ text: string }>(`/api/code/session/${id}/file?path=${encodeURIComponent(path)}`),
+  codeRestore: (id: string, path: string) => post<Partial<CodeSession>>(`/api/code/session/${id}/restore`, { path }),
+  codeGit: (id: string, body: object) => post<Partial<CodeSession>>(`/api/code/session/${id}/git`, body),
+  codeGitHub: (id: string) => request<{ github: GitHubState }>(`/api/code/session/${id}/github`),
+  codeGitHubDo: (id: string, body: object) => post<{ github: GitHubState; git: CodeSession['git'] }>(`/api/code/session/${id}/github`, body),
+  githubConnect: (token: string) => post<GitHubAccount>('/api/code/github/connect', { token }),
+  githubDisconnect: () => post<GitHubAccount>('/api/code/github/disconnect', {}),
+  githubClone: (repo: string) => post<{ path: string; repo: string }>('/api/code/github/clone', { repo }),
+  codeTests: (id: string) => post<{ command: string; code: number | null; output: string; tests: { passed: number; failed: number } | null }>(`/api/code/session/${id}/tests`, {}),
 
   // Plugins (API v2)
   listPlugins: () => request<{ plugins: any[]; safeMode: boolean }>('/api/plugins'),
@@ -737,20 +750,24 @@ export const api = {
   setPluginStorage: (id: string, data: unknown) =>
     request<{ ok: boolean }>(`/api/plugins/${encodeURIComponent(id)}/storage`, { method: 'POST', body: JSON.stringify({ data }) }),
 
-  getTerminal: () => request<{ cwd: string }>('/api/code/terminal'),
+  getTerminal: (id: string) => request<{ cwd: string }>(`/api/code/terminal?conversation=${encodeURIComponent(id)}`),
   killTerminal: (id: string) => request<{ ok: boolean }>('/api/code/terminal/kill', { method: 'POST', body: JSON.stringify({ id }) }),
   /** Runs a user command in the Code workspace; output arrives as events. */
-  async streamTerminal(command: string, onEvent: (ev: any) => void, signal?: AbortSignal): Promise<void> {
+  async streamTerminal(conversationId: string, command: string, onEvent: (ev: any) => void, signal?: AbortSignal): Promise<void> {
     const res = await fetch('/api/code/terminal/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ command }),
+      body: JSON.stringify({ conversationId, command }),
       signal,
     });
     if (!res.ok || !res.body) throw new Error(`Terminal : HTTP ${res.status}`);
     await readSSE(res.body, onEvent);
   },
 
+  /** Words for the model while it works. No content: taken back. */
+  addToAnswer: (conversationId: string, id: string, content = '') => request('/api/chat/add', { method: 'POST', body: JSON.stringify({ conversationId, id, content }) }),
+  /** A tool that takes too long: the answer goes on without it. */
+  skipTool: (conversationId: string, id: string) => request('/api/chat/skip', { method: 'POST', body: JSON.stringify({ conversationId, id }) }),
   async streamChat(payload: any, onEvent: (ev: any) => void, signal?: AbortSignal): Promise<void> {
     const res = await fetch('/api/chat/send', {
       method: 'POST',

@@ -1,5 +1,5 @@
 // The few shapes the sections of the Advanced page are made of. `data-setting` is where the search leads.
-import React, { useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { field } from '../../../ui';
 
@@ -11,7 +11,15 @@ export const Setting: React.FC<{ id: string; className?: string; children: React
   </div>
 );
 
-/** One subject of a section, under a thin line. */
+/** What was folded or unfolded, kept while the application is open. */
+const folds = new Map<string, boolean>();
+/** The section they are in: two sections may each have a « Rythme ». Out of one (the Medium tab), nothing is folded. */
+export const Section = createContext('');
+
+/**
+ * One subject of a section, folded under its title. The first of a section is open; what it holds stays there when it is
+ * folded, so nothing being typed is lost. An alert inside opens it once: it is never missed.
+ */
 export const Group: React.FC<{
   title: string;
   help?: React.ReactNode;
@@ -19,18 +27,58 @@ export const Group: React.FC<{
   testId?: string;
   action?: React.ReactNode;
   children: React.ReactNode;
-}> = ({ title, help, id, testId, action, children }) => (
-  <section data-setting={id} data-testid={testId} className={`py-5 first:pt-0 last:pb-0 border-b border-[var(--border-subtle)] last:border-0`}>
-    <header className="mb-3 flex flex-wrap items-start gap-x-3 gap-y-1.5">
-      <div className="flex-1 min-w-48">
-        <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">{title}</h3>
-        {help && <p className={note}>{help}</p>}
+}> = ({ title, help, id, testId, action, children }) => {
+  const section = useContext(Section);
+  const key = `${section} ${title}`;
+  const [open, setOpen] = useState(!section || (folds.get(key) ?? false));
+  const box = useRef<HTMLElement>(null);
+  const warned = useRef(false);
+  const content = useId();
+  useLayoutEffect(() => {
+    if (!folds.has(key) && box.current?.closest('[data-groups]')?.querySelector('[data-group]') === box.current) setOpen(true);
+  }, []);
+  useEffect(() => {
+    const alert = Boolean(box.current?.querySelector('[role=alert], [data-testid=file-conflict]'));
+    if (alert && !warned.current) setOpen(true);
+    warned.current = alert;
+  });
+  return (
+    <section
+      ref={box}
+      data-group={section || undefined}
+      data-setting={id}
+      data-testid={testId}
+      className={`${section ? 'py-3.5' : 'py-5'} first:pt-0 last:pb-0 border-b border-[var(--border-subtle)] last:border-0`}
+    >
+      <header className="flex flex-wrap items-start gap-x-3 gap-y-1.5">
+        <div className="flex-1 min-w-48">
+          {section ? (
+            <h3>
+              <button
+                type="button"
+                data-fold
+                aria-expanded={open}
+                aria-controls={content}
+                onClick={() => (folds.set(key, !open), setOpen(!open))}
+                className="w-full flex items-center gap-2 py-1 rounded-[var(--radius-control)] text-left text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
+              >
+                <ChevronRight className={`w-4 h-4 shrink-0 text-[var(--text-secondary)] ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
+                {title}
+              </button>
+            </h3>
+          ) : (
+            <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">{title}</h3>
+          )}
+          {help && <p className={`${section ? 'pl-6' : ''} ${note}`}>{help}</p>}
+        </div>
+        {action && <div hidden={!open}>{action}</div>}
+      </header>
+      <div id={content} hidden={!open} className={`mt-3 space-y-4 ${section ? 'pl-6 pb-1.5' : ''}`}>
+        {children}
       </div>
-      {action}
-    </header>
-    <div className="space-y-4">{children}</div>
-  </section>
-);
+    </section>
+  );
+};
 
 /** How much of a whole is used. */
 export const Bar: React.FC<{ value: number; max: number; label: string; bad?: boolean }> = ({ value, max, label, bad }) => (

@@ -88,11 +88,12 @@ export const Sure: React.FC<{
         e.stopPropagation();
         cancel();
       }}
-      className="basis-full w-full flex flex-wrap items-center justify-end gap-2 p-3 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--bg-elevated)]"
+      className="basis-full w-full min-w-0 max-w-full flex flex-wrap items-center justify-end gap-2 p-3 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--bg-elevated)]"
     >
-      <p className="flex-1 basis-56 text-left text-[13px] text-[var(--text-primary)]">{consequence}</p>
+      {/* A name made of digits has no place to break: it breaks anywhere, and the two answers stay whole. */}
+      <p className="grow basis-full min-w-0 text-left text-[13px] text-[var(--text-primary)] [overflow-wrap:anywhere]">{consequence}</p>
       {/* The safe answer has the focus. */}
-      <button type="button" autoFocus onClick={cancel} className={btn.secondary}>
+      <button type="button" autoFocus onClick={cancel} className={`${btn.secondary} shrink-0`}>
         {tx('Annuler', 'Cancel')}
       </button>
       <button
@@ -107,7 +108,7 @@ export const Sure: React.FC<{
             setBusy(false);
           }
         }}
-        className={btn.danger}
+        className={`${btn.danger} shrink-0`}
       >
         {confirm || label}
       </button>

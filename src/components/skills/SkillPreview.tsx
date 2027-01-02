@@ -23,7 +23,7 @@ const CHANGES = txMap({ added: ['ajouté', 'added'], changed: ['modifié', 'chan
 const size = (n: number) => (n < 1024 ? `${n} ${tx('o', 'B')}` : `${Math.round(n / 1024)} ${tx('Ko', 'KB')}`);
 
 export const originText = (o: SkillOrigin): string =>
-  o.type === 'copy' ? `${tx('Votre copie de', 'Your copy of')} ${o.name || 'skill'}${o.from ? ` (${originText(o.from)})` : ''}` : o.type === 'clawhub' ? `ClawHub · @${o.owner}/${o.slug}` : o.type === 'github' ? `GitHub · ${o.repo}${o.dir ? `/${o.dir}` : ''}` : o.type === 'folder' ? `${tx('Dossier', 'Folder')} · ${o.path}` : `${tx('Archive', 'Archive')} · ${o.file}`;
+  o.type === 'copy' ? `${tx('Votre copie de', 'Your copy of')} ${o.name || 'skill'}${o.from ? ` (${originText(o.from)})` : ''}` : o.type === 'clawhub' ? `ClawHub · @${o.owner}/${o.slug}` : o.type === 'huggingface' ? `Hugging Face · ${o.owner}/${o.slug}` : o.type === 'github' ? `GitHub · ${o.repo}${o.dir ? `/${o.dir}` : ''}` : o.type === 'folder' ? `${tx('Dossier', 'Folder')} · ${o.path}` : `${tx('Archive', 'Archive')} · ${o.file}`;
 
 export const FileList: React.FC<{ files: SkillFile[]; openFirst?: boolean }> = ({ files, openFirst }) => (
   <ul className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]" data-testid="skill-files">

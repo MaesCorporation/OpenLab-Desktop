@@ -50,8 +50,9 @@ export class BrowserTools {
   /**
    * @param {{db:any, browser:{ask:Function, on?:Function}|null, agentOf?:(conversationId:string)=>any, dataDir:string}} deps
    */
-  constructor({ db, browser, agentOf = () => null, dataDir }) {
-    Object.assign(this, { db, browser, agentOf, dataDir });
+  /** @param {{ownPages?:(conversationId:string)=>string[]}} p the servers this conversation started here, as host:port */
+  constructor({ db, browser, agentOf = () => null, dataDir, ownPages = () => [] }) {
+    Object.assign(this, { db, browser, agentOf, dataDir, ownPages });
     /** What the model saw of each tab last, to say only what changed after an action. */
     this.seen = new Map();
   }
@@ -330,7 +331,7 @@ export class BrowserTools {
             tr(`${site} est interdit à tous les agents dans Paramètres › Navigateur.`, `${site} is forbidden to all agents in Settings › Browser.`),
             { url }
           );
-        const { tab } = await this.browser.ask('open', { url });
+        const { tab } = await this.browser.ask('open', { url, ...(this.ownPages(conversationId).includes(URL.canParse(url) ? new URL(url).host : '') ? { own: true } : {}) });
         const { snap, read } = await look(tab);
         this._log({ ...base, tab, url: snap.url, outcome: snap.check ? 'page_check' : 'ok' });
         return read.text;

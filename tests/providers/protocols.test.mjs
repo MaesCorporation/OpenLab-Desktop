@@ -143,6 +143,23 @@ describe('OpenAI-compatible protocol', () => {
     expect(row).toMatchObject({ price_in: 3, price_out: 15, price_cache_read: 0.3, tokens_cache_read: 100, is_estimated: 0, cost_known: 1, source: 'chat' });
   });
 
+  it('a call written without end is stopped, never run, and never sent back broken', async () => {
+    const same = (n) => ({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: Array.from({ length: 10 }, (_, i) => `jeu.lancer(${i});\\n`).join('').repeat(n) } }] } }] });
+    const begin = { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call_A', type: 'function', function: { name: 'connector_fs_read', arguments: '{"filePath":"' } }] } }] };
+    const end = { choices: [{ index: 0, delta: { content: 'Fini' } }] };
+    // The end of its stream says nothing: what was written is counted from what was read, up to the stop.
+    mock = await mockServer([{ body: sse([begin, ...Array(200).fill(same(1)), { choices: [], usage: { prompt_tokens: 1, completion_tokens: 99_999 } }]) }, { body: sse([end, 'data: [DONE]\n\n']) }]);
+    provider('oa', 'openai', `${mock.url}/v1`);
+    const ran = [];
+    const r = await new AIRouter(db, async (name, args) => ran.push([name, args]), null, { resolvePrice: async () => ({ price: PRICE, source: 'override' }) }).streamChat({ conversationId: 'c1', messages: [{ role: 'user', content: 'lis /x' }], fullModelId: 'oa:gpt-test', tools: readTool });
+    expect(ran).toEqual([]);
+    expect(r.text).toBe('Fini');
+    expect(r.usage.output).toBeLessThan(5000);
+    const second = mock.requests[1].body.messages;
+    expect(second.at(-2).tool_calls[0].function.arguments).toBe('{}');
+    expect(second.at(-1).content).toMatch(/Appel illisible/);
+  });
+
   it('retries without stream_options when a local server rejects it, then estimates usage honestly', async () => {
     mock = await mockServer([
       { status: 400, type: 'application/json', body: '{"error":"unknown field stream_options"}' },
@@ -217,8 +234,11 @@ describe('Anthropic protocol', () => {
     expect(first.headers['x-api-key']).toBe('test-key-123456');
     expect(first.headers['anthropic-version']).toBe('2023-06-01');
     // The app's own instruction is kept first; the C1 notice about tool data follows.
-    expect(first.body.system.startsWith('sys')).toBe(true);
-    expect(first.body.system).toContain('donnees_outil');
+    // Kept by Claude: the instructions, the tools, and the conversation up to its last message.
+    const kept = { cache_control: { type: 'ephemeral' } };
+    expect(first.body.system).toMatchObject([{ type: 'text', text: expect.stringMatching(/^sys[\s\S]*donnees_outil/), ...kept }]);
+    expect(first.body.tools.at(-1)).toMatchObject(kept);
+    expect(first.body.messages.at(-1).content.at(-1)).toMatchObject(kept);
     expect(first.body.tools[0]).toMatchObject({ name: 'connector_fs_read', input_schema: { type: 'object' } });
 
     const msgs = mock.requests[1].body.messages;

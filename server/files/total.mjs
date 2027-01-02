@@ -2,7 +2,7 @@
 // The user asked for a total, and the table the model made has none, whatever the answer says of it: seen by adding the
 // figures up. Asked for once; when it is still not there, OpenLab says so.
 import { tr } from '../i18n.mjs';
-import { numbersIn } from '../projects/studies.mjs';
+import { numbersIn } from '../verify/numbers.mjs';
 import { extOf, readCsv, readXlsx } from './preview.mjs';
 import { sheetsOf } from './write.mjs';
 

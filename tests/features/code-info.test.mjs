@@ -1,20 +1,23 @@
-// Code mode: the branch of the open folder, and the command that runs its tests, read from its own files.
+// Code: the command that runs the tests of a folder, read from its own files.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { codeFolderInfo } from '../../server/index.mjs';
+import { testCommandOf } from '../../server/code/brief.mjs';
 import { tempDir } from '../security/helpers.mjs';
 
-describe('code folder', () => {
-  it('finds the test command of a project, and its Git branch', async () => {
+describe('test command of a folder', () => {
+  it.each([
+    [{ 'package.json': '{"scripts":{"test":"vitest run"}}' }, 'npm test'],
+    [{ 'package.json': '{"scripts":{"test":"vitest run"}}', 'pnpm-lock.yaml': '' }, 'pnpm test'],
+    [{ 'package.json': '{"scripts":{"test":"echo \\"Error: no test specified\\" && exit 1"}}' }, ''],
+    [{ 'pytest.ini': '' }, 'python -m pytest'],
+    [{ 'Cargo.toml': '' }, 'cargo test'],
+    [{ 'go.mod': '' }, 'go test ./...'],
+    [{ 'package.json': 'pas du json' }, ''],
+    [{}, ''],
+  ])('%j → %s', (files, command) => {
     const dir = tempDir();
-    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run' } }));
-    execFileSync('git', ['init', '-q', '-b', 'essai'], { cwd: dir });
-    expect(await codeFolderInfo(dir)).toEqual({ branch: 'essai', testCommand: 'npm test' });
-    const py = tempDir();
-    fs.writeFileSync(path.join(py, 'pyproject.toml'), '[project]\nname = "x"\n');
-    expect(await codeFolderInfo(py)).toEqual({ branch: '', testCommand: 'python -m pytest' });
-    expect(await codeFolderInfo(tempDir())).toEqual({ branch: '', testCommand: '' });
+    for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), t);
+    expect(testCommandOf(dir)).toBe(command);
   });
 });

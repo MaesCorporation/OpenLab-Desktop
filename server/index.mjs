@@ -15,17 +15,17 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 
 import { LocalDB } from './db.mjs';
 import { money } from './ai/money.mjs';
 import { discoverModels, detectLocalProviders, reasoningLookup } from './ai/catalog.mjs';
-import { levelOf } from './ai/reasoning.mjs';
-import { createResearchRoutes, Research } from './research/research.mjs';
-import { readPage } from './research/pages.mjs';
+import { chosenLevel, levelOf } from './ai/reasoning.mjs';
+import { createSpecialistRoutes } from './agents/specialists.mjs';
+import { readPage } from './web/pages.mjs';
 import { PricingService } from './ai/pricing.mjs';
-import { AIRouter } from './ai/router.mjs';
+import { AIRouter, isLocalProvider, parseModelId } from './ai/router.mjs';
 import { LocalEngine } from './engine/engine.mjs';
 import { MCPManager } from './mcp/manager.mjs';
 import { ConnectorRegistry } from './connectors/registry.mjs';
@@ -42,21 +42,30 @@ import { limitsOf, refusedSize, wrongSizes } from './files/size.mjs';
 import { wantedFiles } from './files/wanted.mjs';
 import { BrowserLogins } from './browser/logins.mjs';
 import { engineName } from './connectors/websearch.mjs';
-import { SEARCH_TOOL } from './ai/toolguard.mjs';
+import { FREE_SEARCHES, SEARCH_TOOL } from './ai/toolguard.mjs';
 import { SkillsManager } from './skills/manager.mjs';
 import { SkillText } from './skills/text.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
 import { parseNaturalSchedule, previewSchedule, systemTimezone, upcoming } from './scheduler/cron.mjs';
 import { setServerLang, tr } from './i18n.mjs';
 import { searchMcp, searchSkills } from './catalog.mjs';
-import { instructionsForLang } from './builtin-labels.mjs';
+import { searchDiscover } from './mcp/huggingface.mjs';
+import { instructionsForLang, ownInstructions } from './builtin-labels.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
 import { Originals } from './storage/originals.mjs';
 import { cleanAttachments, withChanges } from './ai/attachments.mjs';
 import { onlyAsks } from './artifact/extract.mjs';
 import { convertMedia, framesOf } from './media/convert.mjs';
 import { LOOK_TOOL, MediaReader } from './media/look.mjs';
-import { buildFileTree, getCodeModeTools, executeCodeModeTool } from './code/workspace.mjs';
+import { CodeTools, codeTools } from './code/tools.mjs';
+import { GitHub, githubTools } from './code/github.mjs';
+import { briefOf, namedFiles } from './code/brief.mjs';
+import { kindText } from './code/kinds.mjs';
+import { cleanFolder, folderIn, freshFolder, refusedFolder } from './code/folders.mjs';
+import { Previews } from './code/preview.mjs';
+import { createCodeRoutes } from './code/routes.mjs';
+import { Sessions } from './code/session.mjs';
+import { Outputs } from './harness/output.mjs';
 import { TerminalSessions } from './code/terminal.mjs';
 import { Tailscale } from './remote/tailscale.mjs';
 import { PluginStore, PluginBridge, pluginFrameCsp, pluginFrameHtml } from './plugins/store.mjs';
@@ -64,7 +73,6 @@ import { authenticate, AuthFailureLimiter, PairingCodes, randomToken, readSessio
 import { classifyTool } from './security/policy.mjs';
 import { ApprovalStore } from './proactive/approvals.mjs';
 import { AccountManager } from './security/account.mjs';
-import { isPathInside } from './security/paths.mjs';
 import { listenOnFreePort } from './security/ports.mjs';
 import { isPrivateHostUrl } from './security/netguard.mjs';
 import { scrubPaths } from './security/scrub.mjs';
@@ -84,13 +92,26 @@ import { ApiTokens, createApiRoutes } from './api/api.mjs';
 import { createImportRoutes, Imports } from './imports/imports.mjs';
 import { createProjectRoutes, Projects } from './projects/projects.mjs';
 import { ProjectPackages } from './projects/package.mjs';
-import { Studies } from './projects/studies.mjs';
+import { nodePath } from './sandbox/platform.mjs';
+import { keepOldStudies } from './storage/old-studies.mjs';
+import { Waits } from './ai/waits.mjs';
+import { carriesSecret } from './security/auto.mjs';
+import { isSubscription, Subscriptions } from './subscriptions/service.mjs';
 import { answerMessage, attachedNames, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
 import { Freedom } from './agents/freedom.mjs';
+import { Favicons } from './connectors/favicons.mjs';
+import { cleanLimits } from './security/auto.mjs';
+import { howToWork, modelFacts } from './models/facts.mjs';
+import { Turns } from './harness/turns.mjs';
+import { Trace } from './ai/trace.mjs';
+import { addUsage, emptyUsage } from './ai/usage.mjs';
+import { today } from './proactive/context.mjs';
+import { verifiedAnswer } from './verify/answer.mjs';
+import { verdict } from './verify/session.mjs';
 import { completeFiles } from './files/complete.mjs';
 import { glimpse, joinedNote, rightTables, withoutGuesses, withoutTotal } from './files/total.mjs';
 import { Hands, SEND_TOOL, WRITE_TOOL } from './agents/hands.mjs';
-import { capability, egressHost, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
+import { capability, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
 import { listBackups, scheduleRestore, createBackup, rotateBackups } from './storage/backups.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -122,7 +143,7 @@ const APP_ONLY_ROUTES = [
   /^\/api\/mcp/,
   /^\/api\/connectors\//,
   /^\/api\/skills/,
-  /^\/api\/code\/(tree|file|terminal)/,
+  /^\/api\/code\/(tree|file|terminal|folder|session)/,
   /^\/api\/plugins/,
   /^\/api\/local-models/,
   /^\/api\/import$/,
@@ -206,6 +227,13 @@ async function readRawBody(req, limit) {
   return Buffer.concat(chunks);
 }
 
+/** What a conversation is called and uses: words. The database would take `true` for a title, and keep "1". */
+function onlyTexts(body) {
+  for (const k of ['id', 'title', 'mode', 'model', 'provider', 'reasoning_effort', 'execution_mode', 'icon_type', 'agent_id'])
+    if (typeof body[k] !== 'string' && (k === 'title' ? body[k] !== undefined : body[k] != null)) throw httpError(400, tr(`Valeur invalide : ${k}.`, `Invalid value: ${k}.`));
+  if (body.project_id && typeof body.project_id !== 'string') throw httpError(400, tr('Valeur invalide : project_id.', 'Invalid value: project_id.'));
+}
+
 /**
  * Reads a JSON object body. Stops buffering as soon as the size limit is hit
  * (the old version kept accumulating after rejecting: memory DoS), and only
@@ -274,7 +302,8 @@ export const RENDERER_CSP = [
   "media-src 'self' blob:", // joined videos, read in the window
   "font-src 'self' data:",
   "connect-src 'self'",
-  "frame-src 'self'",
+  // The page of a session of code, on a port of this computer: another origin, in a closed frame.
+  "frame-src 'self' http://127.0.0.1:* http://localhost:*",
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'none'",
@@ -327,25 +356,15 @@ export function resolveStaticPath(root, pathname) {
  * @param {'os'|'weak'} [opts.keyProtection]
  * @returns {Promise<{port:number, appSecret:string, close:()=>Promise<void>, db:LocalDB}>}
  */
-/** The Git branch of a folder, and the command that runs its tests, from its own files. Nothing is run here but git. */
-export async function codeFolderInfo(folder) {
-  const has = (f) => fs.existsSync(path.join(folder, f));
-  let testCommand = '';
-  if (has('package.json')) {
-    try {
-      if (JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf-8')).scripts?.test) testCommand = 'npm test';
-    } catch {
-      // not readable: no command
-    }
+/** Why a search gave nothing, in its own words; '' when it gave something. */
+const searchOutcomeText = (output) => {
+  try {
+    const o = JSON.parse(output);
+    return o.results?.length ? '' : o.said || o.message || o.error || '';
+  } catch {
+    return '';
   }
-  if (!testCommand && (has('pytest.ini') || has('pyproject.toml') || has('tests/conftest.py'))) testCommand = 'python -m pytest';
-  if (!testCommand && has('Cargo.toml')) testCommand = 'cargo test';
-  if (!testCommand && has('go.mod')) testCommand = 'go test ./...';
-  const branch = await new Promise((resolve) =>
-    execFile('git', ['symbolic-ref', '--short', 'HEAD'], { cwd: folder, timeout: 3000, windowsHide: true }, (err, out) => resolve(err ? '' : String(out).trim()))
-  );
-  return { branch, testCommand };
-}
+};
 
 export async function startServer({
   port = Number(env('PORT') || APP.defaultPort),
@@ -369,8 +388,14 @@ export async function startServer({
   engineOptions = {},
   /** Tests only: shorter delays. */
   proactiveOptions = {},
-  /** Tests only: replaces the searches and the pages read by the studies. */
-  researchOptions = {},
+  /** Tests only: replaces the pages read by « Réponse vérifiée ». */
+  verifyOptions = {},
+  /** Tests only: a GitHub of their own. */
+  githubOptions = {},
+  /** Tests only: other programs in place of those of the subscriptions. */
+  subscriptionOptions = {},
+  /** Tests: how long a tool works before the user is told. */
+  waitOptions = {},
   sandboxOptions = {},
   /** Tells the desktop shell whether the agent is paused. */
   onProactiveState = () => {},
@@ -378,6 +403,10 @@ export async function startServer({
   onNotification = null,
   /** Opens a folder in the file manager (Electron). */
   onOpenFolder = null,
+  /** Tells the desktop shell the address of a preview, before the window shows it: every other one is refused there. */
+  onPreview = null,
+  /** Told when a model starts to work, and when none does any more: the computer must not fall asleep meanwhile. */
+  onBusy = null,
   /** OpenLab's browser, in the desktop app: `ask(op, args)`. null on a server, or without Electron. */
   browser = null,
   /**
@@ -395,7 +424,6 @@ export async function startServer({
   const pairing = new PairingCodes();
   const authFailures = new AuthFailureLimiter();
   const wsClients = new Map(); // ws -> { kind: 'app'|'device', deviceId?, ip }
-  const pendingDiffs = new Map();
   const terminal = new TerminalSessions();
   let tunnelProc = null;
   // Tailscale: encrypted access from the user's own devices (see server/remote/tailscale.mjs).
@@ -569,7 +597,7 @@ export async function startServer({
     },
   });
   // OpenLab's browser, driven by the agents (server/browser/tools.mjs). Only in the desktop app.
-  const browserTools = new BrowserTools({ db, browser, agentOf: (conversationId) => agents.ofConversation(conversationId), dataDir: db.dataDir });
+  const browserTools = new BrowserTools({ db, browser, agentOf: (conversationId) => agents.ofConversation(conversationId), dataDir: db.dataDir, ownPages: (id) => code.running(id).map((j) => j.url).filter(Boolean).map((u) => new URL(u).host) });
   connectors.browserTools = browserTools;
   const browserLogins = new BrowserLogins(db);
   // Programs the models write, in closed boxes (server/sandbox). Tried for real on this system before the first one.
@@ -628,12 +656,27 @@ export async function startServer({
       },
     };
   };
-  const executeUnifiedTool = async (name, args, opts = {}) => {
+  const favicons = new Favicons(db.dataDir);
+  const sessions = new Sessions(db.dataDir);
+  const previews = new Previews({ get: () => db.getSetting('previewPorts', {}) || {}, set: (v) => db.setSetting('previewPorts', v) });
+  /** Folders asked for, and the answer each conversation waits for. */
+  const folderAsks = new Map();
+  const code = new CodeTools({ outputs: new Outputs(db.dataDir) });
+  const github = new GitHub({ db, localOnly: () => isLocalOnly(db), ...githubOptions });
+  const waits = new Waits({
+    tell: (conversationId, calls) => broadcast({ type: 'tool_waits', conversationId, calls }, () => null),
+    alive: (name) => mcpManager.alive(name),
+    ...waitOptions,
+  });
+  /** In a conversation, the user can let go of one tool that takes too long for them. A run has its own limits. */
+  const executeUnifiedTool = (name, args, opts = {}) =>
+    opts.conversationId && !opts.run && name !== DELEGATE_TOOL ? waits.run({ conversationId: opts.conversationId, name, signal: opts.signal }, (signal) => doTool(name, args, { ...opts, signal })) : doTool(name, args, opts);
+  const doTool = async (name, args, opts) => {
     const agent = opts.run?.agent || (opts.run?.agentId ? agents.raw(opts.run.agentId) : agents.ofConversation(opts.conversationId));
     const reason = blockedReason(name, args) || agents.blockedReason(agent, name, args);
     if (reason && name === SEARCH_TOOL) {
       searchLog.add({ agentId: agent?.id, conversationId: opts.conversationId, runId: opts.run?.runId, engine: connectors._webSearchConfig().engine, query: args.query, status: 'blocked', detail: reason });
-      throw Object.assign(new Error(reason), { toolOutput: { status: 'error', code: 'blocked', query: args.query, message: `${reason} ${tr('Dis-le à l’utilisateur, et n’invente rien.', 'Tell the user, and invent nothing.')}` } });
+      throw Object.assign(new Error(reason), { toolOutput: { status: 'error', code: 'blocked', query: args.query, said: reason, message: `${reason} ${tr('Dis-le à l’utilisateur, et n’invente rien.', 'Tell the user, and invent nothing.')}` } });
     }
     if (reason) throw Object.assign(new Error(reason), { code: 'blocked' });
     // Others than the user are there: whatever the model was offered, nothing private is read.
@@ -642,7 +685,7 @@ export async function startServer({
       const owner = Sandbox.owner({ conversationId: opts.conversationId, run: opts.run });
       const by = mcpManager.serverOfTool(name)?.name || 'MCP';
       const files = noting(owner, by);
-      const result = await mcpManager.callTool(name, args, files.add);
+      const result = await mcpManager.callTool(name, args, files.add, { signal: opts.signal });
       made.noteResult(owner, result, by).forEach(files.known);
       return { ...result, ...(await files.told(opts)) };
     }
@@ -650,7 +693,7 @@ export async function startServer({
       const [, pluginId, tool] = name.split('__');
       if (!plugins.enabled().some((x) => x.id === pluginId && x.manifest.tools.some((t) => t.name === tool)))
         throw new Error(tr(`Outil de plugin indisponible : ${name}`, `Plugin tool unavailable: ${name}`));
-      return pluginBridge.call(pluginId, tool, args);
+      return pluginBridge.call(pluginId, tool, args, { signal: opts.signal });
     }
     if (name === LOOK_TOOL) {
       // A specialist works in the conversation of the one that asked it.
@@ -696,8 +739,9 @@ export async function startServer({
       return { ...result, ...(await files.told(opts)) };
     }
     if (name.startsWith('code_')) {
-      const codeCfg = db.getSetting('codeWorkspace', {});
-      return executeCodeModeTool(name, args, codeCfg.activeFolder, pendingDiffs, broadcast);
+      const { folder } = settingsOf(opts.conversationId);
+      if (name.startsWith('code_github_')) return github.execute(name, args, { root: folder?.path, access: folder?.access });
+      return code.execute(name, args, { root: folder?.path, access: folder?.access, owner: opts.conversationId, signal: opts.signal, onOutput: opts.onOutput });
     }
     throw new Error(`Outil inconnu: ${name}`);
   };
@@ -727,6 +771,17 @@ export async function startServer({
   const pricing = new PricingService(db);
   const localEngine = new LocalEngine(db.dataDir, { ...engineOptions, onChange: (what) => broadcast({ type: 'local_models_updated', ...what }) });
   const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, secrets: () => secretValues(), reasoningOf: reasoningLookup(pricing), paramsOf: (m) => pricing.cache.byId.get(m)?.params || null, resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m), onGuarded, prepareArgs });
+
+  let working = 0;
+  const awake = (work) => async (...p) => {
+    if (!working++) onBusy?.(true);
+    try {
+      return await work(...p);
+    } finally {
+      if (!--working) onBusy?.(false);
+    }
+  };
+  aiRouter.streamChat = awake(aiRouter.streamChat.bind(aiRouter));
 
   const media = new MediaReader({
     router: aiRouter,
@@ -811,7 +866,7 @@ export async function startServer({
   // A paid search follows the same limits as a paid model: those of the runs, and the month.
   connectors.overBudget = (amount, { agentId, run }) => (run ? proactive.models.overBudget(amount, agents.raw(agentId)) : proactive.models.overMonth(amount));
 
-  const freedom = new Freedom({ db, agent: (id) => agents.raw(id), study: (id) => research.steer(id), secrets: secretValues, onChange: (kind, id) => broadcast({ type: 'freedom_used', kind, id }, () => null) });
+  const freedom = new Freedom({ db, agent: (id) => agents.raw(id), secrets: secretValues, onChange: (kind, id) => broadcast({ type: 'freedom_used', kind, id }, () => null) });
   // What a model could not finish is made from what it already worked out, in the box of the same answer.
   aiRouter.completeFiles = async ({ owed, text, programs, since, conversationId, run, model }) => {
     const owner = Sandbox.owner({ conversationId, run });
@@ -832,7 +887,62 @@ export async function startServer({
   aiRouter.withoutGuesses = async ({ text, texts, since, conversationId, run }) =>
     withoutGuesses({ text, texts, files: await made.sofar(Sandbox.owner({ conversationId, run }), since) });
   aiRouter.freedom = ({ name, args, toolClass, conversationId, run, quiet }) =>
-    freedom.judge({ agent: run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), studyId: run?.studyId, member: run?.member, name, args, toolClass, conversationId, runId: run?.runId, others: run?.others, quiet });
+    freedom.judge({ agent: run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), name, args, toolClass, conversationId, runId: run?.runId, others: run?.others, quiet });
+  const turns = new Turns({ db, hide: (text) => secretValues().reduce((t, s) => (s.length >= 16 ? t.split(s).join('••••') : t), text) });
+  turns.interrupted();
+  const factsOf = modelFacts({ db, pricing, engine: localEngine });
+  /** What a model can read, when its provider says it. */
+  const contextOf = async (model) => {
+    const { providerId, modelId } = parseModelId(model);
+    const p = db.listProviders().find((x) => x.id === providerId);
+    return p ? pricing.reference(p, modelId)?.context || null : null;
+  };
+  /** One question in the conversation: read, read and write, or no. Without an answer, no. */
+  const askFolder = ({ conversationId, path: folder, why = '', send, gone }) =>
+    new Promise((resolve) => {
+      const id = crypto.randomUUID();
+      const end = (given) => {
+        clearTimeout(timer);
+        if (!folderAsks.delete(id)) return;
+        send({ type: 'folder_answer', id, folder: given });
+        resolve(given);
+      };
+      const timer = setTimeout(() => end(null), 10 * 60_000);
+      folderAsks.set(id, end);
+      gone?.on('close', () => end(null));
+      send({ type: 'folder_request', id, conversationId, path: folder, name: path.basename(folder), why });
+    });
+  /** What one conversation may use, while it is being answered: a temporary one is nowhere else. */
+  const inUse = new Map();
+  /** The answers being given, and how to add a message to one: conversation -> { add, drop }. */
+  const underway = new Map();
+  const settingsOf = (id) => inUse.get(id) || db.getConversation(id)?.settings || {};
+  aiRouter.auto = (c) => {
+    // An agent goes by the freedom its user gave it, on its own screen.
+    if (agents.ofConversation(c.conversationId)) return undefined;
+    const { limits, folder, remote } = settingsOf(c.conversationId);
+    if (remote) return undefined;
+    return freedom.chat({ ...c, limits, folder: folder?.path || '' });
+  };
+  /** Looked at once for the same work: the tests are not run twice when nothing changed since. */
+  const inspected = new Map();
+  const inspect = async ({ conversationId, root, tools, ending = '', executionMode, signal }) => {
+    const key = `${ending}:${tools.length}:${tools.at(-1)?.id}`;
+    const old = inspected.get(conversationId);
+    if (old?.key === key) return old.value;
+    const { files } = await sessions.changes(conversationId).catch(() => ({ files: [] }));
+    const value = await verdict({ root, files, tools, ending, runTests: executionMode === 'Auto', signal });
+    inspected.set(conversationId, { key, value });
+    return value;
+  };
+  aiRouter.inspect = async (c) => {
+    const { folder } = settingsOf(c.conversationId);
+    return folder?.path && fs.existsSync(folder.path) ? (await inspect({ ...c, root: folder.path }))?.defects || [] : [];
+  };
+  aiRouter.folderSecrets = (id) => {
+    const { folder } = settingsOf(id);
+    return folder?.path ? code.secrets(folder.path) : [];
+  };
   proactive.journal = (kind, id) => freedom.journal(kind, id);
   // What a box was allowed under that freedom is asked again too.
   proactive.onTakenBack = () => sandbox.agreed.clear();
@@ -846,38 +956,10 @@ export async function startServer({
   proactive.setBuilder(new Builder({ db, router: aiRouter, context: contextBuilder, agents, secrets: secretValues, isLocal: (id) => isLocalModel(db, id), mcpServer: (tool) => mcpManager.serverOfTool(tool), afterUsage, afterTrial: (id) => skills.packages.endTrial(id), auto: proactive.models.auto }));
 
   const projectChanged = (projectId) => broadcast({ type: 'projects_updated', projectId });
-  const studies = new Studies({ db, router: aiRouter, rag, secrets: secretValues, onChange: projectChanged, afterUsage });
-  const projects = new Projects({ db, rag, agents, studies, originals, secrets: secretValues, onChange: projectChanged });
-  const projectRoutes = createProjectRoutes({ projects, studies, packages: new ProjectPackages({ db, rag, studies, agents, secrets: secretValues, onChange: projectChanged }) });
+  if (!safeMode) keepOldStudies(db);
+  const projects = new Projects({ db, rag, agents, originals, secrets: secretValues, onChange: projectChanged });
+  const projectRoutes = createProjectRoutes({ projects, packages: new ProjectPackages({ db, rag, agents, secrets: secretValues, onChange: projectChanged }) });
 
-  // Studies led by a team (server/research): OpenLab searches and reads by itself, the models only write.
-  const research = new Research({
-    db,
-    router: aiRouter,
-    rag,
-    context: contextBuilder,
-    agents,
-    extract: extractDocumentText,
-    defaultModel: (agent) => (agent ? agents.defaultFor(agent) : agents.defaultFor({ locality: 'any' })),
-    isLocal: (id) => isLocalModel(db, id),
-    search: async (query, { signal }) => {
-      let costUsd = 0;
-      const out = await executeUnifiedTool('connector_web_search', { query }, { signal, onCost: (usd) => (costUsd += usd) });
-      return { results: out?.results || [], costUsd, error: out?.status === 'error' ? out.message : '' };
-    },
-    read: async (url, opts) => {
-      if (isLocalOnly(db)) throw new Error(tr('Mode local uniquement.', 'Local-only mode.'));
-      return readPage(url, opts);
-    },
-    secrets: secretValues,
-    onChange: (id) => broadcast({ type: 'research_updated', id }),
-    afterUsage,
-    tell: ({ id, about, title, body }) => proactive.notifications.notify({ kind: 'system', title, body, dedupeKey: `study:${id}:${about}` }),
-    approvals,
-    egressHost: (name, args) => egressHost(db, name, args, (tool) => mcpManager.serverOfTool(tool)),
-    ...researchOptions,
-  });
-  research.made = made;
   const library = new Library({
     db,
     kept,
@@ -894,8 +976,22 @@ export async function startServer({
     },
   });
   library.sweep();
-  research.onRemoved = (id) => sandbox.destroyOwner(`study:${id}`).catch(() => {});
-  const researchRoutes = createResearchRoutes(research, { journal: (kind, id) => freedom.journal(kind, id), onTakenBack: () => sandbox.agreed.clear() });
+  /** The folder of this conversation, or the usual one. */
+  const terminalFolder = (id) => (id && db.getConversation(id)?.settings?.folder?.path) || db.getSetting('codeWorkspace', {})?.activeFolder || '';
+  const subscriptions = new Subscriptions({
+    db,
+    dataDir: db.dataDir,
+    node: nodePath(),
+    localOnly: () => isLocalOnly(db),
+    secrets: secretValues,
+    authorize: (p) => aiRouter.authorize(p),
+    fileOf: (id) => (originals.has(id) ? originals._path(id) : ''),
+    onChange: () => broadcast({ type: 'subscriptions_updated' }, () => null),
+    ...subscriptionOptions,
+  });
+  subscriptions.ask = awake(subscriptions.ask.bind(subscriptions));
+  const codeRoutes = createCodeRoutes({ db, code, sessions, previews, github, asks: folderAsks, dataDir: db.dataDir, onPreview });
+  const specialistRoutes = createSpecialistRoutes({ router: aiRouter, defaultModel: () => agents.defaultFor({ locality: 'any' }), afterUsage });
   const sandboxRoutes = createSandboxRoutes({
     sandbox,
     kept,
@@ -1136,7 +1232,7 @@ export async function startServer({
           if (APP_ONLY_ROUTES.some((r) => r.test(pathname)) && req.method !== 'GET') {
             return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
           }
-          if (/^\/api\/(remote|devices|customization|plugins|skills|mcp\/export|code\/(tree|file|terminal))/.test(pathname)) {
+          if (/^\/api\/(remote|devices|customization|plugins|skills|mcp\/export|code\/(tree|file|terminal|folder|session))/.test(pathname)) {
             return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
           }
         }
@@ -1402,7 +1498,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           mcpManager.getAllActiveTools().forEach((t) => add(t, 'mcp', true));
           connectors.getActiveTools().forEach((t) => add(t, 'connector', true));
           skills.getActiveTools().forEach((t) => add(t, 'skill', true));
-          getCodeModeTools().forEach((t) => add(t, 'code', true));
+          [...codeTools(), ...githubTools()].forEach((t) => add(t, 'code', true));
           plugins.tools().forEach((t) => add(t, 'plugin', true));
           memory.tools().forEach((t) => add(t, 'memory', true));
           // Permissions saved for tools that are not available right now (server stopped…).
@@ -1475,6 +1571,18 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             // What "the default one" really is, for the forms that offer it.
             defaults: Object.fromEntries(['any', 'local', 'cloud'].map((locality) => [locality, agents.defaultFor({ locality })])),
           });
+        }
+
+        // --- Subscriptions (Claude, ChatGPT, Gemini): from the window of this computer only ---
+        const sub = /^\/api\/subscriptions(?:\/([\w-]+)\/(plan|start|cancel|remove))?$/.exec(pathname);
+        if (sub) {
+          if (caller.kind !== 'app' || hosted) throw httpError(403, tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.'));
+          if (!sub[1] && req.method === 'GET') return sendJson(res, 200, { subscriptions: await subscriptions.all({ fresh: urlObj.searchParams.get('fresh') === '1' }) });
+          if (sub[2] === 'plan' && req.method === 'GET') return sendJson(res, 200, await subscriptions.plan(sub[1]));
+          if (['start', 'cancel', 'remove'].includes(sub[2]) && req.method === 'POST') {
+            subscriptions[sub[2]](sub[1]);
+            return sendJson(res, 200, { subscriptions: await subscriptions.all() });
+          }
         }
 
         // --- Dictation: the recording is transcribed on this computer and never stored ---
@@ -1582,6 +1690,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
         if (pathname === '/api/conversations' && req.method === 'POST') {
           const body = await readJsonBody(req);
+          onlyTexts(body);
           const conv = db.createConversation(body);
           broadcast({ type: 'conversations_updated' });
           return sendJson(res, 200, { conversation: conv });
@@ -1602,8 +1711,11 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (pathname.match(/^\/api\/conversations\/[^/]+$/) && req.method === 'POST') {
           const id = pathname.split('/')[3];
           const body = await readJsonBody(req);
+          onlyTexts(body);
           if (body.project_id && !db.hasProject(body.project_id)) throw httpError(404, tr('Projet introuvable.', 'Project not found.'));
-          const conv = db.updateConversation(id, body);
+          // What a conversation may use (its folder, its budget) has its own ways in, not this one.
+          const { settings: _settings, ...change } = body;
+          const conv = db.updateConversation(id, change);
           if (body.project_id !== undefined) projectChanged(body.project_id || '');
           broadcast({ type: 'conversations_updated' });
           return sendJson(res, 200, { conversation: conv });
@@ -1613,6 +1725,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const id = pathname.split('/')[3];
           const files = (db.getConversation(id)?.messages || []).flatMap((m) => m.attachments.map((a) => a.id));
           db.deleteConversation(id);
+          code.stop(id);
+          subscriptions.forget(id);
+          code.outputs.forget(id);
+          sessions.forget(id);
           sandbox.destroyOwner(`chat:${id}`).catch(() => {});
           originals.remove(files, originalUsed);
           broadcast({ type: 'conversations_updated' });
@@ -1645,6 +1761,11 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           if (out) return sendJson(res, 200, out);
         }
 
+        if (pathname === '/api/favicon' && req.method === 'GET') {
+          const icon = await favicons.get(urlObj.searchParams.get('host') || '', { offline: isLocalOnly(db) });
+          res.writeHead(icon ? 200 : 204, { ...(icon ? { 'Content-Type': icon.type } : {}), 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff' });
+          return res.end(icon?.data);
+        }
         if (pathname === '/api/search' && req.method === 'GET') {
           const q = urlObj.searchParams.get('q') || '';
           return sendJson(res, 200, { results: db.searchMessages(q), files: caller.kind === 'app' ? workspace.search(q, 6) : [] });
@@ -1668,15 +1789,6 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const read = await extractDocumentText(body).catch((err) => (err.code === 'scanned' ? { text: '', pages: err.pages, scanned: true } : Promise.reject(err)));
           if (!read.scanned && !read.text.trim()) throw httpError(422, tr('Aucun texte dans ce document.', 'No text in this document.'));
           return sendJson(res, 200, { text: read.text, pages: read.pages || null, note: read.note || '', scanned: Boolean(read.scanned) });
-        }
-        if (pathname === '/api/attachments/describe' && req.method === 'POST') {
-          const body = await readJsonBody(req, 60 * 1024 * 1024);
-          requireFields(body, { model: 'string' });
-          const [a] = cleanAttachments([body.attachment]);
-          const gone = new AbortController();
-          res.on('close', () => res.writableEnded || gone.abort());
-          const text = await media.asText(a, { model: body.model || db.getSetting('assistant', {}).defaultModel || '', signal: gone.signal }).finally(afterUsage);
-          return sendJson(res, 200, { text, model: a.seen?.model || '' });
         }
         if (pathname === '/api/attachments/convert' && req.method === 'POST') {
           const body = await readJsonBody(req);
@@ -1710,49 +1822,56 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               project_id: projectId || null,
               mode: mode || 'chat',
               model: model || db.getSetting('assistant', {}).defaultModel,
-              reasoning_effort: levelOf(reasoningEffort),
+              reasoning_effort: reasoningEffort === undefined ? '' : chosenLevel(reasoningEffort),
               execution_mode: executionMode || 'Auto',
               icon_type: projectId ? 'project' : 'chat',
             });
           } else {
             const change = {};
-            if (reasoningEffort !== undefined && levelOf(reasoningEffort) !== levelOf(conv.reasoning_effort)) change.reasoning_effort = levelOf(reasoningEffort);
+            // The model chosen here belongs to this conversation, and to no other.
+            if (model && !conv.agent_id && model !== conv.model) change.model = model;
+            if (reasoningEffort !== undefined && chosenLevel(reasoningEffort) !== conv.reasoning_effort) change.reasoning_effort = chosenLevel(reasoningEffort);
             if (conv.messages.length === 0 && !conv.agent_id) change.title = (content || attachments[0]?.name || '').slice(0, 48);
             if (Object.keys(change).length) db.updateConversation(conv.id, change);
           }
+
+          // Its limits are set by the user, on this computer, and by nobody else.
+          const limits = body.limits !== undefined && caller.kind === 'app' ? cleanLimits(body.limits) : conv.settings?.limits;
+          // The folder it was given; in Code, the one that is open when it starts. What is said of it is worked out once.
+          const owned = caller.kind === 'app' && !hosted;
+          const asksCode = mode === 'code' && !conv.agent_id && owned;
+          const active = asksCode ? db.getSetting('codeWorkspace', {})?.activeFolder : '';
+          let folder = conv.settings?.folder || null;
+          // Given with the message by the window: opened, changed, or taken back (null).
+          if (body.folder !== undefined && owned) {
+            const asked = cleanFolder(body.folder, { dataDir: db.dataDir });
+            folder = asked && folder?.path === asked.path && folder.access === asked.access ? folder : asked;
+          } else if (!folder && active && fs.existsSync(active)) folder = { path: active, access: 'write' };
+          if (folder && !folder.fresh && !fs.existsSync(folder.path)) folder = null;
+          // Something new, in Code: a folder of its own, made when the first file is written.
+          if (!folder && asksCode && body.folder !== undefined) folder = freshFolder(content);
+          if (folder && !folder.brief) folder = { ...folder, brief: briefOf({ root: folder.path, access: folder.access }) };
+          // How the model works in it: chosen by what it is, unless the user said otherwise, here or for this model.
+          if (typeof body.verify === 'boolean') conv.settings = { ...conv.settings, verify: body.verify };
+          if (['', 'strict', 'libre'].includes(body.regime)) conv.settings = { ...conv.settings, regime: body.regime };
+          let settings = { ...conv.settings, limits, folder };
+          // From a phone or a browser: the folder is only read, and Auto asks as before, on the computer.
+          if (!owned && folder) folder = { ...folder, access: 'read', brief: briefOf({ root: folder.path, access: 'read' }) };
+          if (!temporary && JSON.stringify(settings) !== JSON.stringify(db.getConversation(conv.id)?.settings || {})) db.updateConversation(conv.id, { settings });
 
           const agent = conv.agent_id ? agents.raw(conv.agent_id) : null;
           if (agent?.status === 'archived') throw httpError(409, tr('Cet agent est archivé. Restaurez-le pour lui parler.', 'This agent is archived. Restore it to talk to it.'));
           if (!model && !agent?.model && agent?.options.auto) await proactive.models.auto.refresh();
           const chosenModel = model || agent?.model || (agent && agents.defaultFor(agent)) || conv.model || db.getSetting('assistant', {})?.defaultModel;
           agents.assertModel(agent, chosenModel);
+          // Their conditions: a person who drives, at this computer. No agent, no other device, and never in the place of a key.
+          const bySubscription = isSubscription(chosenModel);
+          if (bySubscription && (agent || !owned)) throw httpError(409, tr('Un abonnement sert seulement à vos propres discussions, sur cet ordinateur. Choisissez un autre modèle ici.', 'A subscription only serves your own conversations, on this computer. Choose another model here.'));
           const over = agent && !isLocalModel(db, chosenModel) && proactive.tracking.overMonth(agent);
           if (over) throw httpError(402, tr(`Pas de réponse : ${over}. Un modèle local reste possible.`, `No answer: ${over}. A local model is still possible.`));
 
           const userMsg = { id: crypto.randomUUID(), conversation_id: conv.id, role: 'user', content, attachments };
           if (!temporary && !replaceFrom) broadcast({ type: 'message_added', conversationId: conv.id, message: db.addMessage(userMsg) });
-
-          const assistantCfg = db.getSetting('assistant', {});
-          const { systemPrompt, tools, unavailable, searchBlocked, documents, skills: matchedSkills } = await contextBuilder.build({
-            query: content,
-            projectId: conv.project_id,
-            skillIds: explicitSkillIds,
-            mode,
-            artifactsOf: temporary || (onlyAsks(content, attachments) && !db.listArtifacts().some((a) => a.conversation_id === conv.id)) ? null : conv.id,
-            remember: !temporary,
-            cloud: !isLocalModel(db, chosenModel),
-            agent,
-            extraTools: temporary ? [] : [...(agent?.helpers.some((h) => h.on) ? [delegateTool(agent.helpers.filter((h) => h.on))] : []), ...media.tools([...conv.messages, userMsg])],
-            onSkill: (s) => skills.log({ skillId: s.id, name: s.name, event: 'loaded', agentId: agent?.id, conversationId: conv.id }),
-          });
-
-          const lastAnswer = conv.messages.findLast((m) => m.role === 'assistant');
-          const changed = lastAnswer && !temporary ? await library.changedSince(conv.id, lastAnswer.created_at) : [];
-
-          const effectiveMode = ['Auto', 'Demander', 'Plan'].includes(executionMode)
-            ? executionMode
-            : conv.execution_mode || assistantCfg.executionMode || 'Auto';
-          if (conv.execution_mode !== effectiveMode) db.updateConversation(conv.id, { execution_mode: effectiveMode });
 
           // Stream via SSE
           res.writeHead(200, {
@@ -1766,16 +1885,88 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             if (!temporary) broadcast({ type: 'chat_stream', conversationId: conv.id, event: ev });
           };
 
-          sendSSE({ type: 'init', conversationId: temporary ? null : conv.id, messageId: userMsg.id, matchedSkills: matchedSkills.map((s) => s.name) });
+          sendSSE({ type: 'started', conversationId: temporary ? null : conv.id, messageId: userMsg.id });
+          // A folder of this computer that the message names, and that is not open: asked here, once, and never guessed.
+          const named = owned && !conv.agent_id && !folder && !hosted ? folderIn(content) : '';
+          if (named && !refusedFolder(named, { dataDir: db.dataDir })) {
+            const given = await askFolder({ conversationId: conv.id, path: named, send: sendSSE, gone: res });
+            if (given) {
+              folder = { ...given, brief: briefOf({ root: given.path, access: given.access }) };
+              settings = { ...settings, folder };
+              if (!temporary) db.updateConversation(conv.id, { settings });
+            }
+          }
+          if (folder?.access === 'write') await sessions.start(conv.id, folder.path);
+
+
+          const assistantCfg = db.getSetting('assistant', {});
+          const built = await contextBuilder.build({
+            query: content,
+            projectId: conv.project_id,
+            skillIds: explicitSkillIds,
+            mode,
+            folder,
+            // In a folder, what is made is a file: a block of code in the answer would be there twice.
+            artifactsOf: folder?.access === 'write' || temporary || (onlyAsks(content, attachments) && !db.listArtifacts().some((a) => a.conversation_id === conv.id)) ? null : conv.id,
+            remember: !temporary,
+            cloud: !isLocalModel(db, chosenModel),
+            agent,
+            extraTools: temporary ? [] : [...(agent?.helpers.some((h) => h.on) ? [delegateTool(agent.helpers.filter((h) => h.on))] : []), ...media.tools([...conv.messages, userMsg])],
+            onSkill: (s) => skills.log({ skillId: s.id, name: s.name, event: 'loaded', agentId: agent?.id, conversationId: conv.id }),
+          });
+
+          const { systemPrompt, unavailable, searchBlocked, documents, skills: matchedSkills } = built;
+          const effectiveMode = ['Auto', 'Demander', 'Plan'].includes(executionMode)
+            ? executionMode
+            : conv.execution_mode || assistantCfg.executionMode || 'Auto';
+          const own = conv.settings?.regime || db.getSetting('assistant', {})?.regimeByModel?.[chosenModel] || '';
+          const regime = folder?.access === 'write' && !agent && !bySubscription ? howToWork(await factsOf(chosenModel), own) : null;
+          // « Réponse vérifiée »: asked by the user in Chat, for this conversation.
+          const verify = Boolean(settings.verify) && !bySubscription && mode !== 'code' && !folder && !agent && !attachments.length && content.trim().length > 3;
+          // A large model works as long as it needs: what ends it is the end of the work, Stop or the limits of the user.
+          const free = bySubscription || (regime || howToWork(await factsOf(chosenModel), own)).regime !== 'strict';
+          const oneByOne = regime?.regime === 'strict' && effectiveMode !== 'Plan';
+          // Its instructions are its own, and short: only what is in the folder is added to them.
+          const context = !oneByOne ? built : { ...built, stable: ownInstructions(db.getSetting('assistant', {})?.globalInstructions), turn: await namedFiles({ root: folder.path, text: userMsg.content, read: (f) => code.execute('code_read_file', { path: f }, { root: folder.path, access: 'read', owner: conv.id }) }), tools: [] };
+          const { stable, turn, tools } = context;
+
+          const lastAnswer = conv.messages.findLast((m) => m.role === 'assistant');
+          const changed = lastAnswer && !temporary ? await library.changedSince(conv.id, lastAnswer.created_at) : [];
+
+          if (conv.execution_mode !== effectiveMode) db.updateConversation(conv.id, { execution_mode: effectiveMode });
+
+          sendSSE({ type: 'init', conversationId: temporary ? null : conv.id, messageId: userMsg.id, matchedSkills: matchedSkills.map((s) => s.name), regime: regime && { ...regime, model: chosenModel, known: Boolean(own) }, folder: folder && { path: folder.path, access: folder.access, ...(folder.fresh ? { fresh: true } : {}) } });
 
           // Stop generating when the client goes away (Stop button, window closed). The
           // request's own 'close' has already fired once its body was read: watch the response.
           const controller = new AbortController();
           res.on('close', () => {
-            if (!res.writableFinished) controller.abort();
+            if (res.writableFinished) return;
+            controller.abort();
+            // Stop means everything: also what it left running.
+            code.stop(conv.id);
           });
 
           const startedAt = new Date().toISOString();
+          // What the user writes meanwhile waits here until the model takes it, between two of its steps. What it did not
+          // take is asked by the window once this answer is there.
+          const inbox = [];
+          const take = (list) =>
+            list.map(({ id, content }) => {
+              const message = db.addMessage({ id, conversation_id: conv.id, role: 'user', content, attachments: [] });
+              sendSSE({ type: 'taken', message });
+              broadcast({ type: 'message_added', conversationId: conv.id, message });
+              return content;
+            });
+          if (!temporary && !replaceFrom && !verify)
+            underway.set(conv.id, {
+              add: async (m) => {
+                if (!bySubscription) inbox.push(m);
+                else if (await subscriptions.add(conv.id, m)) take([m]);
+              },
+              drop: (id) => inbox.splice(0, inbox.length, ...inbox.filter((m) => m.id !== id)),
+            });
+          inUse.set(conv.id, owned ? settings : { ...settings, folder, remote: true });
           try {
             // Photos and videos: all at once when they fit, else one by one, and nothing is lost when it is stopped.
             let lookedUsd = 0;
@@ -1791,14 +1982,97 @@ Demande : ${body.prompt.slice(0, 2000)}`,
                 save: temporary ? undefined : (id, seen) => db.noteSeen(conv.id, id, seen),
               });
               lookedUsd += ready.costUsd;
-              return withChanges(ready.messages, changed);
+              const all = withChanges(ready.messages, changed);
+              // A model of this computer has little room: it keeps the texts of the conversation only, except in Code.
+              if (temporary || (mode !== 'code' && isLocalModel(db, chosenModel))) return all;
+              const ids = [...conv.messages, userMsg].map((m) => m.id);
+              if (all.length !== ids.length) return all;
+              const room = Math.floor(((await contextOf(chosenModel)) || 128_000) * 0.7);
+              const { messages, cut } = turns.expand({ messages: all, ids, maxTokens: Math.min(room, mode === 'code' ? 150_000 : 60_000), from: conv.settings?.cut, extra: Math.ceil((stable.length + JSON.stringify(tools).length) / 4) });
+              if (cut !== (conv.settings?.cut || '')) db.updateConversation(conv.id, { settings: { cut } });
+              return messages;
             };
-            let history = await look(false);
+            let history = bySubscription ? [] : await look(false);
             let shown = false;
+            /** The code leads, a model only words (verify/answer.mjs). What it reads and thinks shows in the trace, like the rest. */
+            const askVerified = async () => {
+              const trace = new Trace({ secrets: secretValues(), onEvent: sendSSE });
+              const executed = [];
+              const step = async (name, args, run) => {
+                const id = `v${executed.length + 1}_${crypto.randomUUID().slice(0, 6)}`;
+                const at = { id, name, args, output: '', isError: false, ms: 0 };
+                executed.push(at);
+                trace.event({ type: 'tool_start', id, name, args });
+                const from = Date.now();
+                try {
+                  return await run((output) => (at.output = JSON.stringify(output)));
+                } catch (err) {
+                  Object.assign(at, { isError: true, output: JSON.stringify({ error: err.message }) });
+                  throw err;
+                } finally {
+                  at.ms = Date.now() - from;
+                  trace.event({ type: 'tool_result', id, name, output: at.output, isError: at.isError, ms: at.ms });
+                }
+              };
+              let last = null;
+              let usage = emptyUsage();
+              let costUsd = 0;
+              let known = true;
+              const from = Date.now();
+              const out = await verifiedAnswer({
+                question: userMsg.content,
+                today: today(new Date()),
+                signal: controller.signal,
+                write: async ({ system, content: said, maxTokens, history: past }) => {
+                  trace.round();
+                  last = await aiRouter.streamChat({
+                    conversationId: conv.id,
+                    messages: [...(past ? history.slice(0, -1).slice(-6) : []), { role: 'user', content: said }],
+                    systemPrompt: [ownInstructions(assistantCfg.globalInstructions), system].filter(Boolean).join('\n\n'),
+                    fullModelId: chosenModel,
+                    temperature: 0.2,
+                    maxTokens: levelOf(reasoningEffort ?? conv.reasoning_effort) ? 0 : maxTokens * 4,
+                    reasoningEffort: levelOf(reasoningEffort ?? conv.reasoning_effort),
+                    tools: [],
+                    executionMode: 'Plan',
+                    interactive: true,
+                    source: 'verified',
+                    maxCostUsd: limits?.modelUsd ? Math.max(1e-9, limits.modelUsd - db.conversationCostUsd(conv.id)) : 0,
+                    onEvent: (ev) => ev.type === 'thinking' && trace.event(ev),
+                    abortSignal: controller.signal,
+                  });
+                  usage = addUsage(usage, last.usage);
+                  costUsd += last.cost.costUsd || 0;
+                  known &&= last.cost.known;
+                  return last.text;
+                },
+                search: (query) =>
+                  step('connector_web_search', { query }, async (keep) => {
+                    const r = await executeUnifiedTool('connector_web_search', { query }, { signal: controller.signal, conversationId: conv.id, onCost: (usd) => (costUsd += usd) });
+                    keep(r);
+                    return r?.results || [];
+                  }),
+                read: (url) =>
+                  step('connector_http_fetch', { url }, async (keep) => {
+                    if (isLocalOnly(db)) throw new Error(tr('Mode local uniquement.', 'Local-only mode.'));
+                    const page = await (verifyOptions?.read || readPage)(url, { signal: controller.signal });
+                    keep({ status: 200, title: page.title, size: page.text.length });
+                    return page;
+                  }),
+              });
+              const { markdown, ...verified } = out;
+              const why = !out.sources.length && executed.map((t) => searchOutcomeText(t.output)).find(Boolean);
+              const text =
+                markdown ||
+                `**${tr('Réponse vérifiée impossible.', 'No verified answer.')}** ${why || tr('Aucune source n’a pu être trouvée ni lue.', 'No source could be found nor read.')} ${tr('OpenLab ne donne pas de réponse sans source dans ce mode.', 'OpenLab gives no answer without a source in this mode.')}`;
+              trace.event({ type: 'delta', content: text });
+              return { ...last, text, truncated: false, toolCalls: trace.calls(executed), trace: trace.done(), usage, cost: { costUsd: known ? costUsd : null, known, source: last.cost.source }, latencyMs: Date.now() - from, tokensPerSec: null, rounds: 2, regime: null, sent: '', exchanged: [], verified: { ...verified, queries: undefined } };
+            };
             const ask = () => aiRouter.streamChat({
               conversationId: conv.id,
               messages: history,
-              systemPrompt,
+              systemPrompt: stable,
+              turnContext: [turn, kindText(body.kind, oneByOne || folder?.access !== 'write' ? '' : body.content, { free })].filter(Boolean).join('\n\n'),
               fullModelId: chosenModel,
               temperature: assistantCfg.temperature ?? 0.7,
               maxTokens: assistantCfg.maxTokens ?? 0,
@@ -1814,17 +2088,50 @@ Demande : ${body.prompt.slice(0, 2000)}`,
                 sendSSE(ev);
               },
               abortSignal: controller.signal,
-              maxSearches: agent?.max_searches,
+              // High enough to be no obstacle: the end of the work, the limits of the user and Stop decide, not a count. Lower
+              // when each step is paid and no limit of cost was set.
+              maxTurns: free ? 1e9 : folder ? (limits?.modelUsd || isLocalProvider(db.listProviders().find((p) => p.id === parseModelId(chosenModel).providerId)) ? 300 : 100) : undefined,
+              narrate: Boolean(folder),
+              added: () => take(inbox.splice(0)),
+              // Several readings asked in one breath start together.
+              ...(agent ? {} : { toolLimits: { together: true } }),
+              strict: oneByOne ? { folder: folder.path, map: folder.brief.slice(folder.brief.indexOf('\n\n') + 2), native: regime.native } : null,
+              maxSearches: agent ? agent.max_searches : free ? FREE_SEARCHES : undefined,
+              maxBrowser: free && [0, 30].includes(Number(db.getSetting('browser', {})?.maxActions) || 0) ? 1e9 : 0,
+              maxCostUsd: limits?.modelUsd ? Math.max(1e-9, limits.modelUsd - db.conversationCostUsd(conv.id)) : 0,
               unavailable,
               wanted: wantedFiles(userMsg.content, attachedNames([...conv.messages, userMsg])),
+              onCheckpoint: temporary ? null : ({ from, working, ...rest }) => turns.save(userMsg.id, conv.id, { state: 'running', sent: working[from - 1]?.content || '', rounds: working.slice(from), snapshot: rest }),
             });
-            const result = await ask().catch(async (err) => {
+            /** A tool of OpenLab asked by that program: the same rules and the same work as for any other model. */
+            const ownTool = async (name, args, signal) => {
+              const no = (why) => Object.assign(new Error(why), { toolOutput: { error: why, denied: true } });
+              if (carriesSecret(args, secretValues())) throw no(tr('Cet appel contient une clé ou un mot de passe de l’utilisateur.', 'This call holds a key or a password of the user.'));
+              const ready = await prepareArgs(name, args, { conversationId: conv.id });
+              const auth = await aiRouter.authorize({ callId: `sub:${crypto.randomUUID()}`, name, args: ready, toolDef: tools.find((t) => t.name === name), executionMode: effectiveMode, interactive: true, conversationId: conv.id, abortSignal: signal });
+              if (!auth.allowed) throw no(auth.reason);
+              return executeUnifiedTool(name, ready, { signal, conversationId: conv.id, model: chosenModel, cloud: true, wanted: wantedFiles(userMsg.content, attachedNames([...conv.messages, userMsg])), since: startedAt });
+            };
+            // Its own official program, with its own tools: the folder, the mode and the rules stay those of the conversation.
+            const askSubscription = () =>
+              subscriptions.ask({ model: chosenModel, level: levelOf(reasoningEffort ?? conv.reasoning_effort), mode: effectiveMode, folder, conversationId: conv.id, messages: [...conv.messages, userMsg], stable, turn: [turn, kindText(body.kind, folder?.access === 'write' ? body.content : '', { free })].filter(Boolean).join('\n\n'), onEvent: sendSSE, signal: controller.signal, keep: !temporary, tools, call: ownTool });
+            const result = await (bySubscription ? askSubscription() : verify ? askVerified() : ask()).catch(async (err) => {
               if (!err.pictures || shown || controller.signal.aborted) throw err;
               history = await look(true);
               return ask();
             });
+            underway.delete(conv.id);
+            if (!temporary && !bySubscription) turns.save(userMsg.id, conv.id, { state: controller.signal.aborted ? 'stopped' : 'done', sent: result.sent, rounds: result.exchanged });
             // Already in the usage log: it only joins the cost of this answer.
             if (lookedUsd) result.cost = { ...result.cost, costUsd: (result.cost.costUsd || 0) + lookedUsd };
+
+            if (regime) result.regime = { regime: regime.regime, reason: regime.reason, ...(result.trouble ? { trouble: result.trouble } : {}) };
+
+            // What a session of code really gave: OpenLab looks in the folder itself.
+            if (folder?.access === 'write' && !controller.signal.aborted) {
+              const check = await inspect({ conversationId: conv.id, root: folder.path, tools: result.toolCalls, ending: result.ending, executionMode: effectiveMode, signal: controller.signal }).catch(() => null);
+              if (check) result.check = { state: check.state, items: check.items };
+            }
 
             // Cut by the output limit: say so instead of saving a silent (or empty) answer.
             let content = result.text;
@@ -1866,7 +2173,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             if (replaceFrom) db.replaceMessages(replaced, userMsg);
             const answerId = crypto.randomUUID();
             const files = await made.collect({ owner: Sandbox.owner({ conversationId: conv.id }), since: startedAt, messageId: answerId, author: agent?.name || '', model: result.model, text: content });
-            const proof = { made: files, known: attachedNames([...conv.messages, userMsg]), texts: [systemPrompt, ...history.map((m) => m.content), ...(await made.figures(files))] };
+            const proof = bySubscription ? { made: files, known: null } : { made: files, known: attachedNames([...conv.messages, userMsg]), texts: [systemPrompt, ...history.map((m) => m.content), ...(await made.figures(files))] };
             const answer = { ...answerMessage(conv.id, result, content, searchOf(result, searchBlocked), documents, proof), id: answerId };
             if (temporary) {
               sendSSE({ type: 'done', message: { ...answer, created_at: new Date().toISOString() }, artifacts: [] });
@@ -1884,9 +2191,34 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           } catch (err) {
             const message = err.message || String(err);
             sendSSE({ type: 'error', error: req.olCaller?.kind === 'app' ? message : scrubPaths(message, [dataDir]) });
+          } finally {
+            underway.delete(conv.id);
+            inUse.delete(conv.id);
+            inspected.delete(conv.id);
           }
           res.end();
           return;
+        }
+
+        // A message while the model works: given to it at its next step. 409: nothing is being answered any more.
+        if (pathname === '/api/chat/add' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { conversationId: 'string', id: 'string', content: 'string?' });
+          const live = underway.get(body.conversationId);
+          // From another device it waits for the end: what works on this computer listens to this computer alone.
+          if (!live || req.olCaller?.kind !== 'app') throw httpError(409, tr('La réponse est déjà finie.', 'The answer is already over.'));
+          if (!/^[\w-]{8,64}$/.test(body.id)) throw httpError(400, tr('Message invalide.', 'Invalid message.'));
+          if (body.content?.trim()) await live.add({ id: body.id, content: body.content.trim().slice(0, 100_000) });
+          else live.drop(body.id);
+          return sendJson(res, 200, { ok: true });
+        }
+
+        // A tool that takes too long for the user: the answer goes on without it.
+        if (pathname === '/api/chat/skip' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { conversationId: 'string', id: 'string' });
+          if (req.olCaller?.kind !== 'app') throw httpError(403, tr('À faire depuis OpenLab, sur l’ordinateur.', 'To be done in OpenLab, on the computer.'));
+          return sendJson(res, 200, { ok: waits.skip(body.conversationId, body.id) });
         }
 
         // Artifacts
@@ -1923,13 +2255,13 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           if (out === true) return;
           return out ? sendJson(res, 200, out) : sendJson(res, 404, { error: tr('Route introuvable.', 'Route not found.') });
         }
-        if (/^\/api\/research(\/|$)/.test(pathname)) {
-          const out = await researchRoutes({ method: req.method, path: pathname.split('/').slice(2).map(decodeURIComponent), body: (limit) => readJsonBody(req, limit) });
+        if (pathname === '/api/specialists') {
+          const out = await specialistRoutes({ method: req.method, body: () => readJsonBody(req) });
           if (out) return sendJson(res, 200, out);
         }
 
         // Projects & Local RAG
-        if (/^\/api\/(projects|studies|documents)(\/|$)/.test(pathname)) {
+        if (/^\/api\/(projects|documents)(\/|$)/.test(pathname)) {
           const out = await projectRoutes({
             method: req.method,
             path: pathname.split('/').slice(2).map(decodeURIComponent),
@@ -2010,13 +2342,18 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
         // MCP
         // Catalogues: reading public directories. Installing still goes through the skill preview or the MCP settings.
-        if (pathname === '/api/catalog/skills' && req.method === 'GET') {
+        if (/^\/api\/catalog\/(skills|mcp)$/.test(pathname) && req.method === 'GET') {
           if (hosted) throw httpError(403, tr('Le catalogue est désactivé sur un serveur.', 'The catalogue is turned off on a server.'));
-          return sendJson(res, 200, { items: await searchSkills(searchFetch || fetch, urlObj.searchParams.get('q') || '') });
+          if (isLocalOnly(db)) throw httpError(403, tr('Mode local uniquement : les catalogues sont en ligne.', 'Local-only mode: the catalogues are online.'));
+          const kind = pathname.endsWith('/mcp') ? 'mcp' : 'skill';
+          const q = urlObj.searchParams.get('q') || '';
+          const from = searchFetch || fetch;
+          if (urlObj.searchParams.get('from') === 'huggingface') return sendJson(res, 200, { items: await searchDiscover(from, q, kind) });
+          return sendJson(res, 200, { items: await (kind === 'mcp' ? searchMcp(from, q) : searchSkills(from, q)) });
         }
-        if (pathname === '/api/catalog/mcp' && req.method === 'GET') {
-          if (hosted) throw httpError(403, tr('Le catalogue est désactivé sur un serveur.', 'The catalogue is turned off on a server.'));
-          return sendJson(res, 200, { items: await searchMcp(searchFetch || fetch, urlObj.searchParams.get('q') || '') });
+        if (pathname === '/api/mcp/huggingface' && req.method === 'POST') {
+          const { tools, failed } = await mcpManager.addHuggingFace();
+          return sendJson(res, 200, { servers: mcpManager.listServers(), tools, failed });
         }
         if (pathname === '/api/mcp' && req.method === 'POST') {
           const body = await readJsonBody(req);
@@ -2301,7 +2638,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (hosted && pathname.startsWith('/api/code/terminal')) throw httpError(403, tr('Le terminal est désactivé sur un serveur.', 'The terminal is turned off on a server.'));
         if (pathname === '/api/code/terminal/run' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
+          const workspace = terminalFolder(body.conversationId);
           res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
           const emit = (ev) => {
             if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);
@@ -2324,62 +2661,13 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { ok: terminal.kill(String(body.id || '')) });
         }
         if (pathname === '/api/code/terminal' && req.method === 'GET') {
-          const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
+          const workspace = terminalFolder(urlObj.searchParams.get('conversation'));
           return sendJson(res, 200, { cwd: workspace ? terminal.folder(workspace) : '' });
         }
 
-        // Code Mode Workspace
-        // Code mode: only the workspace folder the user picked can be listed or read.
-        // The open folder: its Git branch, and the command that runs its tests (read from its own files).
-        if (pathname === '/api/code/info' && req.method === 'GET') {
-          const folder = db.getSetting('codeWorkspace', {}).activeFolder;
-          if (!folder || !fs.existsSync(folder)) return sendJson(res, 200, { branch: '', testCommand: '' });
-          return sendJson(res, 200, await codeFolderInfo(folder));
-        }
-        if (pathname === '/api/code/tree' && req.method === 'GET') {
-          const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
-          if (!workspace) return sendJson(res, 200, { folder: '', tree: [] });
-          const requested = urlObj.searchParams.get('folder') || workspace;
-          if (!isPathInside(workspace, requested))
-            return sendJson(res, 403, { error: tr('Dossier hors de l’espace de travail.', 'Folder outside the workspace.') });
-          return sendJson(res, 200, { folder: requested, tree: buildFileTree(requested) });
-        }
-        if (pathname === '/api/code/file' && req.method === 'GET') {
-          const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
-          const filePath = urlObj.searchParams.get('path');
-          if (!workspace || !filePath || !isPathInside(workspace, filePath)) {
-            return sendJson(res, 403, { error: tr('Fichier hors de l’espace de travail.', 'File outside the workspace.') });
-          }
-          let content;
-          try {
-            const fd = fs.openSync(filePath, 'r');
-            try {
-              if (!fs.fstatSync(fd).isFile()) return sendJson(res, 404, { error: 'Fichier introuvable' });
-              content = fs.readFileSync(fd, 'utf-8').slice(0, 100000);
-            } finally {
-              fs.closeSync(fd);
-            }
-          } catch {
-            return sendJson(res, 404, { error: 'Fichier introuvable' });
-          }
-          return sendJson(res, 200, { path: filePath, content });
-        }
-        if (pathname.match(/^\/api\/code\/diff\/[^/]+\/approve$/) && req.method === 'POST') {
-          const id = pathname.split('/')[4];
-          const prop = pendingDiffs.get(id);
-          if (!prop) return sendJson(res, 404, { error: 'Diff introuvable' });
-          fs.mkdirSync(path.dirname(prop.fullPath), { recursive: true });
-          fs.writeFileSync(prop.fullPath, prop.newContent, 'utf-8');
-          prop.status = 'approved';
-          broadcast({ type: 'code_diff_resolved', id, status: 'approved' });
-          return sendJson(res, 200, { ok: true });
-        }
-        if (pathname.match(/^\/api\/code\/diff\/[^/]+\/reject$/) && req.method === 'POST') {
-          const id = pathname.split('/')[4];
-          const prop = pendingDiffs.get(id);
-          if (prop) prop.status = 'rejected';
-          broadcast({ type: 'code_diff_resolved', id, status: 'rejected' });
-          return sendJson(res, 200, { ok: true });
+        if (/^\/api\/code\/(folder|session|made|github)(\/|$)/.test(pathname)) {
+          const out = await codeRoutes({ method: req.method, path: pathname.split('/').slice(3).map(decodeURIComponent), query: urlObj.searchParams, body: () => readJsonBody(req).then((b) => b || {}), app: caller.kind === 'app' });
+          return out ? sendJson(res, 200, out) : sendJson(res, 404, { error: tr('Route introuvable.', 'Route not found.') });
         }
 
         return sendJson(res, 404, { error: 'Route API introuvable' });
@@ -2492,7 +2780,13 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         res.end('<h3>Build frontend manquant. Exécutez <code>npm run build</code> ou utilisez Vite sur :5173.</h3>');
       }
     } catch (err) {
-      const status = Number.isInteger(err.status) ? err.status : 500;
+      // Something else than a text where one is expected: the request is wrong, and nothing was written.
+      const wrong = err.code === 'ERR_INVALID_ARG_TYPE' || err instanceof URIError || /cannot be bound to SQLite|Unknown named parameter|(?:NOT NULL|UNIQUE) constraint/.test(err.message || '');
+      // Said by Node of any address that does not answer: of no help to a person.
+      const alone = err.message === 'fetch failed' && !err.status;
+      if (alone) err.message = tr('Pas de réponse : vérifiez votre connexion à Internet.', 'No answer: check your Internet connection.');
+      const status = Number.isInteger(err.status) ? err.status : wrong ? 400 : alone ? 502 : 500;
+      if (wrong) err.message = tr('Demande invalide.', 'Invalid request.');
       // One log line per error: request-controlled text cannot forge extra log lines.
       if (status >= 500) console.error('[Server Error]', String(err?.stack || err).replace(/[\r\n\u2028\u2029]+/g, ' ⏎ '));
       if (!res.headersSent) {
@@ -2633,14 +2927,15 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
   const close = async () => {
     closed = true;
-    studies.close();
     imports.close();
-    await research.close();
+    subscriptions.close();
     await sandbox.close();
     // First: runs in progress are put back in the queue while everything they use still works.
     await proactive.stop();
     stopWatch();
     terminal.killAll();
+    code.stop();
+    previews.close();
     await localEngine.close();
     clearInterval(backupTimer);
     clearInterval(sessionSweep);
@@ -2652,5 +2947,5 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     await closeServer(server);
   };
 
-  return { server, db, mcpManager, cronScheduler, proactive, research, sandbox, ready, port: boundPort, appSecret, account, systemLocked, close };
+  return { server, db, github, subscriptions, aiRouter, mcpManager, cronScheduler, proactive, sandbox, ready, port: boundPort, appSecret, account, systemLocked, close };
 }

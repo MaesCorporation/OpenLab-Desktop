@@ -9,7 +9,9 @@ afterEach(async () => {
   for (const f of open.splice(0).reverse()) await f();
   vi.restoreAllMocks();
 });
-async function start(reply = 'ok') {
+// Nothing is asked of the model here. Once, on a slow machine, something was: what it was is written down.
+const unexpected = (body) => (console.log('Unexpected request to the model:', JSON.stringify(body).slice(0, 2000)), 'ok');
+async function start(reply = unexpected) {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   const model = await fakeModel(reply);
   const srv = await startWithModel(model, { onNotification: () => {} });
@@ -25,7 +27,7 @@ const pay = (amount, payee = 'shop.example', currency = 'EUR') => ({ ref: 'e1', 
 async function judged(freedom, perms = {}) {
   const { srv, api } = await start();
   const { agent } = await api('POST', '/api/proactive/agents', { name: 'Libre', mission: 'x', model: 'fake:m', freedom, perms });
-  const f = new Freedom({ db: srv.db, agent: (id) => srv.proactive.agents.raw(id), study: () => null, secrets: () => ['s3cret-key-123'] });
+  const f = new Freedom({ db: srv.db, agent: (id) => srv.proactive.agents.raw(id), secrets: () => ['s3cret-key-123'] });
   const ask = (name, args = {}, toolClass = 'write', more = {}) => f.judge({ agent, name, args, toolClass, ...more })?.decision;
   return { srv, api, agent, f, ask };
 }

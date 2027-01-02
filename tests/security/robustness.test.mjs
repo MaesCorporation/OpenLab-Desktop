@@ -88,7 +88,7 @@ describe('seeded fuzzing of the HTTP surface', () => {
     '/api/mcp/import', '/api/connectors/shell', '/api/connectors/filesystem/test', '/api/skills', '/api/skills/preview', '/api/skills/install',
     '/api/tasks', '/api/tasks/x/run', '/api/usage', '/api/settings/profile', '/api/settings/remote', '/api/providers',
     '/api/pair', '/api/remote/pairing', '/api/remote/tunnel', '/api/devices', '/api/devices/x/revoke', '/api/tools/approvals',
-    '/api/tools/approvals/x', '/api/code/tree', '/api/code/file', '/api/code/diff/x/approve', '/vendor/x', '/', '/assets/x',
+    '/api/tools/approvals/x', '/api/code/folder/check', '/api/code/folder/answer', '/api/code/session/x', '/api/code/session/x/git', '/api/favicon', '/vendor/x', '/', '/assets/x',
   ];
   const weird = [
     '', ' ', '\u0000', '\u202e', '%00', '..', '../..', '%2e%2e%2f', 'é', '🙂', '\uFFFF', 'a'.repeat(5000), '{"__proto__":{"x":1}}',

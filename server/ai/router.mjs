@@ -6,6 +6,8 @@
 //   { role: 'assistant', content, tool_calls: [{ id, function: { name, arguments: string } }], gemini_parts? }
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
+import fs from 'node:fs';
+import path from 'node:path';
 import { askSize, sizeHint, stillWrong } from '../files/size.mjs';
 import { unitFacts } from './units.mjs';
 import { askAgain, calledInWords, failedProgram, filesMade, filesReady, madeHere, neverMade, nowThere, owedFiles, programForUser, ranWell, unreadable } from '../files/wanted.mjs';
@@ -14,13 +16,27 @@ import { applyReasoning, fitLevel } from './reasoning.mjs';
 import { withLimits } from './toollimits.mjs';
 import { money } from './money.mjs';
 import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, withoutMarks, withoutOrders, wrapToolOutput } from '../security/policy.mjs';
-import { isPrivateAddress } from '../security/netguard.mjs';
+import { isPrivateHostUrl } from '../security/netguard.mjs';
+import { dialectOf } from './venice.mjs';
+import { carriesSecret, isSecretFile } from '../security/auto.mjs';
 import { assertModelAllowed } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
 import { partlyRead, shorterFiles, tokensNeeded, withoutImages } from './attachments.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { nothingSaid, notDone } from '../connectors/report.mjs';
-import { toCompute } from '../research/calc.mjs';
+import { toCompute } from './said.mjs';
+import { prefixOf, sortTools, withTurn } from '../harness/prefix.mjs';
+import { detectShell } from '../harness/shell.mjs';
+import { nowReads } from '../code/diff.mjs';
+import { folderChanged, folderNow, leavesFiles } from '../harness/touched.mjs';
+import { inTheirLanguage } from '../harness/language.mjs';
+import { endOfReply } from '../harness/command.mjs';
+import { isTooLong, isUnreadable, lighter } from '../harness/room.mjs';
+import { asksToDelete, changesFiles, deletedBy, emptiedBy, justWords, observation, runStrict, strictSystem } from '../harness/strict.mjs';
+import { NO_HURRY } from './patience.mjs';
+import { repeatWatch } from './repeats.mjs';
+import { missingFiles, missingText } from '../code/links.mjs';
+import { brokenFiles, brokenText } from '../code/reads.mjs';
 import { CONCLUDE, guardCall } from './toolguard.mjs';
 import { loneThinking, Trace, withoutThinking } from './trace.mjs';
 import {
@@ -42,17 +58,36 @@ export function parseModelId(fullModelId) {
   return { providerId: fullModelId.slice(0, idx), modelId: fullModelId.slice(idx + 1) };
 }
 
-/** Local = runs on this machine or the LAN (no per-token billing). */
+/**
+ * For Claude: kept up to the instructions, then up to the last words. What was read at one step is found again at the next.
+ * @param {object[]} messages in the format of OpenAI; not changed
+ */
+export function markedForCache(messages) {
+  const mark = (m) => {
+    const parts = typeof m.content === 'string' ? (m.content.trim() ? [{ type: 'text', text: m.content }] : []) : m.content || [];
+    const at = parts.findLastIndex((p) => p.type === 'text' && p.text?.trim());
+    return at < 0 ? null : { ...m, content: parts.map((p, i) => (i === at ? { ...p, cache_control: { type: 'ephemeral' } } : p)) };
+  };
+  const out = [...messages];
+  const first = out.findLastIndex((m, i) => m.role === 'system' && i < 2);
+  if (first >= 0) out[first] = mark(out[first]) || out[first];
+  for (let i = out.length - 1; i > first; i--) {
+    const marked = mark(out[i]);
+    if (!marked) continue;
+    out[i] = marked;
+    break;
+  }
+  return out;
+}
+
+/**
+ * Local = runs on this machine or the LAN (no per-token billing). The address decides first: a public one is never
+ * local, whatever was saved. On the local network, a gateway to an online service can still be said to be `cloud`.
+ */
 export function isLocalProvider(provider) {
   const kind = provider?.config?.kind;
-  if (kind === 'local' || kind === 'cloud') return kind === 'local';
-  if (provider?.type === 'ollama') return true;
-  try {
-    const host = new URL(provider.base_url).hostname.replace(/^\[|\]$/g, '');
-    return host === 'localhost' || host.endsWith('.local') || (/^[\d.:a-f]+$/i.test(host) && isPrivateAddress(host));
-  } catch {
-    return false;
-  }
+  if (provider?.base_url && URL.canParse(provider.base_url)) return isPrivateHostUrl(provider.base_url) && kind !== 'cloud';
+  return kind ? kind === 'local' : provider?.type === 'ollama';
 }
 
 const safeJson = (s, fallback = {}) => {
@@ -64,8 +99,29 @@ const safeJson = (s, fallback = {}) => {
   }
 };
 
+/** Sent back, the arguments of a call are always an object: nothing, `null` or a list stop some servers and templates. */
+const argsOf = (tc) => {
+  const args = safeJson(tc.function.arguments);
+  return args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+};
+
+/** What it wrote in its calls: counted too when a server gives no figures, as after a stop. */
+const callsOf = (r) => (r.toolCalls || []).map((c) => c.function.arguments || '').join('');
+
+/** Arguments a model wrote as it should. */
+const readable = (s) => {
+  if (!s || typeof s === 'object') return true;
+  try {
+    return Boolean(JSON.parse(s));
+  } catch {
+    return false;
+  }
+};
+
 /** Turns in which tools may be called. After them, the model answers with what it has. */
 const MAX_ROUNDS = 8;
+/** What a local model can be given to read, in steps: each one costs memory. */
+const ROOMS = [8192, 16384, 32768, 64000];
 /** Turns in a row where every call was stopped by the guard: the model goes round in circles. */
 const MAX_IDLE = 2;
 
@@ -87,7 +143,8 @@ export function toOpenAIMessages(messages, systemPrompt) {
         tool_calls: m.tool_calls.map((tc) => ({
           id: tc.id,
           type: 'function',
-          function: { name: tc.function.name, arguments: typeof tc.function.arguments === 'string' ? tc.function.arguments : JSON.stringify(tc.function.arguments || {}) },
+          // Cut in its middle, a call is not JSON: some servers (llama.cpp) then refuse the whole conversation.
+          function: { name: tc.function.name, arguments: /^\s*\{/.test(tc.function.arguments) && readable(tc.function.arguments) ? tc.function.arguments : JSON.stringify(argsOf(tc)) },
         })),
       });
     } else if (m.images?.length) {
@@ -95,7 +152,32 @@ export function toOpenAIMessages(messages, systemPrompt) {
         role: m.role,
         content: [{ type: 'text', text: m.content || '' }, ...m.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mimeType};base64,${i.data}` } }))],
       });
-    } else out.push({ role: m.role, content: m.content ?? '' });
+    } else if (m.role === 'user' && out.at(-1)?.role === 'user' && typeof out.at(-1).content === 'string') out.at(-1).content += `\n\n${m.content ?? ''}`;
+    else out.push({ role: m.role, content: m.content ?? '' });
+  }
+  return out;
+}
+
+/**
+ * For the models (Gemma 3, Mistral) whose template refuses all but the user and the model in turn: no answer of a tool, no two
+ * messages of the same side. What a tool was asked and what it said become words.
+ */
+export function alternated(messages) {
+  const out = [];
+  const text = (m) => (typeof m.content === 'string' ? m.content : (m.content || []).map((c) => c.text || '').join('\n'));
+  for (const m of messages) {
+    if (m.role === 'system') {
+      out.push(m);
+      continue;
+    }
+    const role = m.role === 'assistant' ? 'assistant' : 'user';
+    const calls = (m.tool_calls || []).map((c) => `[${c.function.name} ${c.function.arguments}]`).join('\n');
+    const content = [m.role === 'tool' ? `[result]\n${text(m)}` : text(m), calls].filter(Boolean).join('\n') || '…';
+    const last = out.at(-1);
+    if (last?.role === role) out[out.length - 1] = { role, content: `${text(last)}\n\n${content}` };
+    // The model never speaks first.
+    else if (role === 'assistant' && (!last || last.role === 'system')) out.push({ role: 'user', content: '…' }, { role, content });
+    else out.push(typeof m.content === 'object' && m.content && role === 'user' ? m : { role, content });
   }
   return out;
 }
@@ -118,7 +200,7 @@ export function toAnthropicMessages(messages) {
       blocks.push(...(m.thinking_blocks || []));
       if (m.content) blocks.push({ type: 'text', text: m.content });
       for (const tc of m.tool_calls || []) {
-        blocks.push({ type: 'tool_use', id: tc.id, name: tc.function.name, input: safeJson(tc.function.arguments) });
+        blocks.push({ type: 'tool_use', id: tc.id, name: tc.function.name, input: argsOf(tc) });
       }
       if (blocks.length) push('assistant', blocks);
     } else {
@@ -147,7 +229,7 @@ export function toGeminiContents(messages) {
       else {
         const parts = [];
         if (m.content) parts.push({ text: m.content });
-        for (const tc of m.tool_calls || []) parts.push({ functionCall: { name: tc.function.name, args: safeJson(tc.function.arguments) } });
+        for (const tc of m.tool_calls || []) parts.push({ functionCall: { name: tc.function.name, args: argsOf(tc) } });
         if (parts.length) push('model', parts);
       }
     } else {
@@ -183,7 +265,7 @@ export function toOllamaMessages(messages, systemPrompt) {
       out.push({
         role: 'assistant',
         content: m.content || '',
-        tool_calls: m.tool_calls.map((tc) => ({ function: { name: tc.function.name, arguments: safeJson(tc.function.arguments) } })),
+        tool_calls: m.tool_calls.map((tc) => ({ function: { name: tc.function.name, arguments: argsOf(tc) } })),
       });
     } else out.push({ role: m.role, content: m.content ?? '', ...(m.images?.length ? { images: m.images.map((i) => i.data) } : {}) });
   }
@@ -215,15 +297,103 @@ async function* sseLines(res) {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() || '';
-    for (const line of lines) yield line;
+  let whole = false;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) yield line;
+    }
+    whole = true;
+    if (buffer) yield buffer;
+  } finally {
+    // Left before its end: the connection is closed, so that the model stops writing.
+    if (!whole) await reader.cancel().catch(() => {});
   }
-  if (buffer) yield buffer;
+}
+
+/**
+ * The file of its last change when this one was refused and is not in the file either: '' otherwise, or when another change,
+ * or a command that writes, came after it. Llama 3.2 said "the function is added" after such a refusal.
+ */
+export function unmade(executed, folder) {
+  const i = executed.findLastIndex((t) => t.name === 'code_edit_file' || (t.name === 'code_shell' && !t.isError && changesFiles(String(t.args?.command || ''))));
+  const last = executed[i];
+  const wanted = String(last?.args?.new || '').replace(/\s+/g, '');
+  if (!last?.isError || last.name !== 'code_edit_file' || !wanted) return '';
+  try {
+    return fs.readFileSync(path.resolve(folder, last.args.path), 'utf-8').replace(/\s+/g, '').includes(wanted) ? '' : last.args.path;
+  } catch {
+    return last.args.path;
+  }
+}
+/**
+ * The file of the user, there before the work, that a command would empty to write something else in it. Gemma 3, Mistral 7B
+ * and Phi-4 mini added a function with `echo … > app.py`: the rest of the file was gone. Done only
+ * when the same command is given again, or the fourth time: it is then what it means. The same for `rm app.py`, when nobody asked to delete.
+ * A command that gives back at least half of its lines writes it again whole: it is left alone.
+ */
+export function erasesOnce(folder, wasThere, asked = '') {
+  const told = new Map(); // by file, the commands held back
+  /** Its path in the folder, or '' when it is elsewhere, or when this command may pass. */
+  const inFolder = (name, command) => {
+    const file = path.relative(folder, path.resolve(folder, name));
+    const held = told.get(file) || [];
+    return !file || file.startsWith('..') || path.isAbsolute(file) || held.includes(command) || held.length >= 3 ? '' : file;
+  };
+  const hold = (file, command, more) => {
+    told.set(file, [...(told.get(file) || []), command]);
+    return { file, ...more };
+  };
+  return (command) => {
+    for (const name of asksToDelete(asked) ? [] : deletedBy(command)) {
+      const file = inFolder(name, command);
+      const s = file && fs.statSync(path.join(folder, file), { throwIfNoEntry: false });
+      if (s && wasThere(file, s.mtimeMs)) return hold(file, command, { lines: 0, gone: true });
+    }
+    for (const name of emptiedBy(command)) {
+      const file = inFolder(name, command);
+      if (!file) continue;
+      let fd;
+      try {
+        fd = fs.openSync(path.join(folder, file), 'r');
+        const s = fs.fstatSync(fd);
+        if (!s.isFile() || s.size > 1_000_000 || !wasThere(file, s.mtimeMs)) continue;
+        const lines = fs.readFileSync(fd, 'latin1').split('\n').map((l) => l.trim()).filter(Boolean);
+        const given = Buffer.from(command, 'utf-8').toString('latin1');
+        if (lines.length < 3 || lines.filter((l) => given.includes(l)).length * 2 >= lines.length) continue;
+        return hold(file, command, { lines: lines.length });
+      } catch {
+        // No such file: it is being created.
+      } finally {
+        if (fd !== undefined) fs.closeSync(fd);
+      }
+    }
+    return null;
+  };
+}
+const notMade = (file) => (file ? `Your last change to \`${file}\` was refused: it is not in the file. Read the file, then make it now if it is needed. If it is not, say so.` : '');
+const NOTHING_CHANGED = 'Nothing has changed in the folder since this task was given, and it asks for a change. If it is needed, make it now, then look at the file. If nothing had to change, say so.';
+
+/** Too long for the model, in plain words: with its figures when the server gives them. '' when it is something else. */
+function tooLongText(err, label) {
+  if (!isTooLong(err)) return '';
+  const [asked, room] = (/\((\d{3,}) tokens\)[^(]*\((\d{3,})/.exec(err.providerBody) || []).slice(1);
+  const size = asked ? tr(` (${asked} tokens, il en tient ${room})`, ` (${asked} tokens, it holds ${room})`) : '';
+  return tr(`${label} : c’est plus long que ce que ce modèle peut lire${size}. Donnez-lui un texte plus court, ou choisissez un modèle qui en tient plus.`, `${label}: this is longer than this model can read${size}. Give it a shorter text, or choose a model that holds more.`);
+}
+
+/** The sentence of a provider, without the JSON around it. */
+function sentenceIn(body) {
+  try {
+    const e = JSON.parse(body).error;
+    return (typeof e === 'string' ? e : e?.message) || body;
+  } catch {
+    return body;
+  }
 }
 
 async function httpFail(res, label) {
@@ -241,15 +411,20 @@ async function httpFail(res, label) {
   };
   const err = new Error(
     tr(
-      `${label} : erreur ${res.status}${hints[res.status] ? ` (${hints[res.status]})` : ''}. ${body}`,
-      `${label}: error ${res.status}${hints[res.status] ? ` (${hints[res.status]})` : ''}. ${body}`
+      `${label} : erreur ${res.status}${hints[res.status] ? ` (${hints[res.status]})` : ''}. ${sentenceIn(body)}`,
+      `${label}: error ${res.status}${hints[res.status] ? ` (${hints[res.status]})` : ''}. ${sentenceIn(body)}`
     )
   );
   err.status = res.status >= 500 ? 502 : res.status === 429 ? 429 : 400;
   err.providerStatus = res.status;
   err.providerBody = body;
+  err.retryAfter = res.headers?.get?.('retry-after') || '';
+  err.message = tooLongText(err, label) || err.message;
   return err;
 }
+
+/** Words of the user that came while the model was working. */
+const onTheWay = (words) => `[${tr('Ajouté par l’utilisateur pendant ton travail', 'Added by the user while you work')}]\n${words}`;
 
 export class AIRouter {
   /**
@@ -263,6 +438,8 @@ export class AIRouter {
     this.toolExecutor = toolExecutor;
     this.partly = new WeakSet(); // messages whose documents were said to be read in part
     this.approvals = approvals;
+    this.waits = opts.waits || [1000, 4000];
+    this.ctxCap = new Map(); // Ollama model → the room its memory really holds
     this.resolvePrice = opts.resolvePrice || (async () => ({ price: null, source: 'unknown' }));
     // Model's own output maximum (OpenRouter top_provider.max_completion_tokens, Anthropic models API max_tokens).
     this.resolveMaxOutput = opts.resolveMaxOutput || (async () => null);
@@ -290,7 +467,7 @@ export class AIRouter {
    */
   async _outputBudget(provider, modelId, requested) {
     const limit = Number(requested) > 0 ? Math.floor(Number(requested)) : 0;
-    const wantsMax = provider.type === 'openrouter' || provider.type === 'anthropic';
+    const wantsMax = provider.type === 'openrouter' || provider.type === 'anthropic' || /^https:\/\/api\.deepseek\.com(?:\/|$)/.test(provider.base_url || '');
     const modelMax = limit || wantsMax ? await this.resolveMaxOutput(provider, modelId).catch(() => null) : null;
     if (limit) return modelMax ? Math.min(limit, modelMax) : limit;
     if (modelMax) return modelMax;
@@ -305,6 +482,11 @@ export class AIRouter {
    * @param {{ egress?:(call:object)=>boolean, ask:(call:object)=>{allowed?:boolean, reason?:string, pending?:boolean, approvalId?:string} }} [p.run]
    * @returns {Promise<{allowed:boolean, reason?:string, pending?:boolean, approvalId?:string, toolClass:string}>}
    */
+  /** The same rules, for a program that asks before it acts (subscriptions/service.mjs). */
+  authorize(p) {
+    return this._authorizeToolCall(p);
+  }
+
   async _authorizeToolCall(p) {
     const toolClass = classifyTool(p.name, p.args, p.toolDef);
     return { toolClass, ...(await this._decideToolCall({ ...p, toolClass })) };
@@ -318,7 +500,15 @@ export class AIRouter {
     const own = permissions[name] === 'deny' ? undefined : this.freedom?.({ name, args, toolClass, conversationId, run });
     if (own?.decision === 'deny') return { allowed: false, ruled: true, reason: own.reason };
     if (own?.decision === 'allow' && executionMode === 'Auto') return { allowed: true, free: own.reason };
+    // A key of the user never leaves in a call, whatever the mode and whoever asks.
+    if (carriesSecret(args, this.secrets()) || carriesSecret(args, this.folderSecrets?.(conversationId) || [], 8))
+      return { allowed: false, ruled: true, reason: tr('Refusé : cet appel contient une clé ou un mot de passe de l’utilisateur.', 'Refused: this call holds a key or a password of the user.') };
     const saved = own?.decision === 'ask' ? 'ask' : permissions[name];
+    // Auto, with the user there: nothing is asked, except for a tool they chose to be asked about.
+    if (executionMode === 'Auto' && interactive && !own && !run && saved !== 'ask' && permissions[name] !== 'deny' && toolClass !== 'read') {
+      const alone = this.auto?.({ name, args, toolClass, conversationId });
+      if (alone) return alone.decision === 'allow' ? { allowed: true, free: alone.reason } : { allowed: false, ruled: true, reason: alone.reason };
+    }
     let decision = decide({ mode: executionMode, toolClass, permission: eachTime && saved === 'always' ? undefined : saved });
     // Reading tools can carry data out (an address, a query): see policy.mjs.
     const leaves = decision === 'allow' && Boolean(run?.egress?.({ name, args, toolClass }));
@@ -381,7 +571,7 @@ export class AIRouter {
       const name = tc.function.name;
       const def = tools.find((t) => t.name === name);
       if (!def || /^(browser_|delegate_task$|media_look$)/.test(name)) break;
-      const args = await this.prepareArgs(name, safeJson(tc.function.arguments), { conversationId, run });
+      const args = await this.prepareArgs(name, argsOf(tc), { conversationId, run });
       const toolClass = classifyTool(name, args, def);
       if (toolClass !== 'read' || askedEachTime(name, args) || run?.egress?.({ name, args, toolClass })) break;
       const own = this.freedom?.({ name, args, toolClass, conversationId, run, quiet: true });
@@ -405,7 +595,7 @@ export class AIRouter {
     if (!provider) return { temperature: null, seed: null, length: true, reasoning: false, why: {} };
     const info = engine ? this.localEngine?.reasoningOf?.(modelId) || null : await this.reasoningOf(provider, modelId);
     const body = { temperature: 0.5, max_tokens: 4096 };
-    applyReasoning(body, { type: provider.type, engine }, fitLevel(level, info), info);
+    applyReasoning(body, { type: dialectOf(provider), engine }, fitLevel(level, info), info);
     const params = provider.type === 'openrouter' ? this.paramsOf(modelId) : null;
     const surely = engine || provider.type === 'ollama';
     const takes = (name) => (surely || ['gemini', 'openai'].includes(provider.type) ? true : provider.type === 'anthropic' ? name !== 'seed' : params ? params.includes(name) : null);
@@ -461,12 +651,23 @@ export class AIRouter {
     seed = null,
     /** How an agent uses its tools: `{ seconds, tries, together }` (toollimits.mjs). */
     toolLimits = null,
+    /** What holds for this message only (date, documents found, memories): given with it, never in the instructions. */
+    turnContext = '',
+    /** Turns with tools before the model must conclude. A session of code needs many more than a question. */
+    maxTurns = MAX_ROUNDS,
+    maxBrowser = 0,
+    /** One command at a time, for a small model, in a folder open for writing: `{ folder, map, native }` (harness/strict.mjs). */
+    strict = null,
+    /** What it says before it uses a tool goes with its thinking: the answer is what it says at the end. */
+    narrate = false,
+    /** What the user wrote since it was last asked, while the model works: read between two of its steps. */
+    added = () => [],
   }) {
     const startMs = Date.now();
     const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
-    tools = filterToolsForMode(tools, mode);
-    const facts = [unitFacts(messages.findLast((m) => m.role === 'user')?.content), sizeHint(wanted)].filter(Boolean);
-    if (facts.length) systemPrompt = [systemPrompt, ...facts].filter(Boolean).join('\n\n');
+    tools = sortTools(filterToolsForMode(tools, mode));
+    // With the question, not in the instructions: they would be read again whole at each message (harness/prefix.mjs).
+    const turn = [turnContext, unitFacts(messages.findLast((m) => m.role === 'user')?.content), sizeHint(wanted)].filter(Boolean).join('\n\n');
     if (mode === 'Plan') systemPrompt = [systemPrompt, PLAN_MODE_INSTRUCTIONS].filter(Boolean).join('\n\n');
     if (tools?.length) systemPrompt = [systemPrompt, TOOL_DATA_INSTRUCTIONS].filter(Boolean).join('\n\n');
     const { providerId, modelId } = parseModelId(fullModelId);
@@ -506,7 +707,11 @@ export class AIRouter {
       }
     }
 
-    const working = resume?.working || [...messages];
+    const start = withTurn(messages, turn);
+    const working = resume?.working || [...start];
+    /** Everything it was told to do: what a small model may recite, and what a figure may come from. */
+    const orders = [systemPrompt, turn].filter(Boolean).join('\n\n');
+    let prefix = null;
     let pending = resume?.pending || [];
     let usage = emptyUsage();
     /** What the tools themselves cost (paid searches). */
@@ -519,6 +724,7 @@ export class AIRouter {
     let truncated = false;
     let hushed = false;
     let nudged = false;
+    let inspected = false;
     const executed = resume?.executed || [];
     let parted = false;
     const wrappedEvent = (ev) => {
@@ -548,6 +754,8 @@ export class AIRouter {
         cost,
         latency_ms: latencyMs,
         source,
+        prefix,
+        rounds: rounds + 1,
       });
       // A search is in the usage log already: it only joins the cost of this answer.
       if (toolUsd > 0) cost = { ...cost, costUsd: (cost.costUsd || 0) + toolUsd };
@@ -585,7 +793,7 @@ export class AIRouter {
     const kept = new Set();
     const doubtful = new Set(); // what the calls that held such amounts gave back: it proves nothing
     const sources = () => [
-      String(systemPrompt || ''),
+      orders,
       ...working.filter((m) => m.role !== 'assistant' && !doubtful.has(m)).map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))),
     ];
     const guesses = (name, args) => {
@@ -594,8 +802,8 @@ export class AIRouter {
     };
     const totalMissing = async () => (wanted.length && (await this.withoutTotal?.({ asked, text: finalText, since: startedAt, conversationId, run }))) || { none: [], wrong: [] };
     // Browsing takes one turn per action: once the browser is used, its own cap of actions sets the end.
-    const browsing = Number((this.db.getSetting('browser', {}) || {}).maxActions) || 30;
-    const maxRounds = () => (executed.some((t) => t.name.startsWith('browser_')) ? Math.max(MAX_ROUNDS, browsing + 2) : MAX_ROUNDS);
+    const browsing = maxBrowser || Number((this.db.getSetting('browser', {}) || {}).maxActions) || 30;
+    const maxRounds = () => (executed.some((t) => t.name.startsWith('browser_')) ? Math.max(maxTurns, browsing + 2) : maxTurns);
     /** One call, within the limits of the agent. Never throws: what went wrong comes back with the time it took. */
     const execute = async (name, args, def) => {
       const from = Date.now();
@@ -609,22 +817,132 @@ export class AIRouter {
         return { err, tries, ms: Date.now() - from };
       }
     };
-    const snapshot = () => ({ working, pending, text: finalText, executed, rounds, trace: { text: trace.text, ms: trace.ms } });
+    const snapshot = (running = '') => ({ from: start.length, working, pending, running, text: finalText, executed, rounds, trace: { text: trace.text, ms: trace.ms, steps: trace.steps } });
+    // Stopped while a call that changes something was running: it may have done its work, and is never done twice.
+    if (resume?.running && pending[0]?.id === resume.running) {
+      const tc = pending.shift();
+      const said = tr('OpenLab s’est arrêté pendant cette action. Son résultat n’est pas connu : vérifie ce qui a été fait avant de recommencer quoi que ce soit.', 'OpenLab stopped during this action. Its result is not known: check what was done before doing anything again.');
+      executed.push({ id: tc.id, name: tc.function.name, args: safeJson(tc.function.arguments), output: said, isError: true });
+      working.push({ role: 'tool', tool_call_id: tc.id, name: tc.function.name, content: said });
+    }
+    /** Checked before each call: one is never sent when it could go over what the user allowed. */
+    const affordable = (list = working, own = toolsDisabled ? [] : tools) => {
+      if (!(maxCostUsd > 0) || isLocal) return;
+      const spent = (computeCost(usage, price, { isLocal }).costUsd || 0) + toolUsd;
+      const next = price ? (tokensNeeded(list, systemPrompt, own) * (usage.cacheRead && price.cacheRead ? price.cacheRead : price.in) + Math.min(maxTokens || 1000, 1000) * price.out) / 1e6 : 0;
+      if (spent + next > maxCostUsd) throw Object.assign(new Error(tr('Plafond de coût atteint : la suite n’a pas été envoyée.', 'Cost limit reached: nothing more was sent.')), { status: 402, code: 'budget' });
+    };
+    /** Calls the model wrote wrong: a tool that is not there, arguments that cannot be read. */
+    let clumsy = 0;
+    let trouble = '';
+    /** The loop of the small models, with the same rules, the same trace and the same accounts as the other one. */
+    const oneByOne = async () => {
+      const before = leavesFiles(asked) ? folderNow(strict.folder) : null;
+      const since = Date.parse(startedAt) - 2000;
+      const shell = detectShell();
+      const orders = (native) => [strictSystem({ shell, folder: strict.folder, native, language: tr('French', '') }), strict.map, systemPrompt].filter(Boolean).join('\n\n');
+      const seconds = 120;
+      const out = await runStrict({
+        messages: start,
+        native: Boolean(strict.native),
+        asked: strict.asked ?? asked,
+        maxSteps: maxTurns,
+        leaves: leavesFiles(strict.asked ?? asked),
+        erases: erasesOnce(strict.folder, (file, at) => (before ? before.has(file) || [...before.keys()].some((f) => f.startsWith(file + path.sep)) : at < since), strict.asked ?? asked),
+        signal: abortSignal,
+        resume: resume?.strict || null,
+        added: () => added().map(onTheWay),
+        review: async (words) => (folderChanged(before, strict.folder) === false ? NOTHING_CHANGED : '') || brokenText(await brokenFiles(strict.folder, since)) || notMade(unmade(executed, strict.folder)) || missingText(missingFiles(strict.folder, since)) || inTheirLanguage(asked, words),
+        checkpoint: (state) => {
+          onCheckpoint?.({ ...snapshot(), working: [...start, ...state.rounds], strict: state });
+        },
+        ask: async ({ messages: list, tools: own, native, conclude = false }) => {
+          affordable(list, own);
+          trace.round();
+          prefix = prefixOf({ tools: own, systemPrompt: orders(native), messages: list });
+          const said = (ev) => wrappedEvent(ev.type === 'delta' ? { type: 'thinking', content: ev.content } : ev);
+          // llama.cpp still shows the tools with `tool_choice: none`, and Llama 3.2 calls them in words: not shown at all. The
+          // large providers refuse a conversation with calls and no tools.
+          const words = conclude && isLocalProvider(provider);
+          const r = await this[interactive ? '_patiently' : '_runSingleTurn']({ ...(interactive ? { underway: executed.length > 0, again: true } : {}), provider, modelId, conversationId, systemPrompt: orders(native), messages: list, temperature, seed, maxTokens, reasoning, tools: words ? [] : own, conclude, onEvent: said, abortSignal, room: 64_000, watch: isLocalProvider(provider) ? { blocks: !native && !conclude } : {} });
+          usage = addUsage(usage, r.usage || estimateUsage(JSON.stringify(list) + orders(native), r.text + callsOf(r)));
+          if (r.usage?.evalDurationMs) evalMs += r.usage.evalDurationMs;
+          rounds++;
+          return { ...r, text: withoutThinking(r.text) };
+        },
+        act: async (command, id, edit) => {
+          const [name, args] = edit ? ['code_edit_file', edit] : ['code_shell', { command }];
+          trace.event({ type: 'tool_start', id, name, args });
+          const auth = await this._authorizeToolCall({ callId: `${rounds}:${id}`, run, name, args, toolDef: null, executionMode: mode, interactive, conversationId, abortSignal });
+          const from = Date.now();
+          let output;
+          let view = null;
+          let isError = !auth.allowed;
+          if (isError) output = { error: auth.reason, denied: true };
+          else {
+            trace.event({ type: 'tool_run', id, name, args, toolClass: auth.toolClass });
+            const done = await execute(name, args, null);
+            if (done.err) isError = true;
+            ({ __view: view = null, ...output } = done.err ? { error: done.err.message } : done.output);
+          }
+          const facts = { ...(auth.free ? { free: true } : {}), ...(auth.ruled ? { ruled: true } : {}), ...(auth.asked ? { asked: true } : {}), ms: Date.now() - from, ...(view ? { view } : {}) };
+          const text = JSON.stringify(output, null, 2);
+          trace.event({ type: 'tool_result', id, name, output: text, isError, ...facts });
+          executed.push({ id, name, args, output: text, isError, ...facts });
+          if (edit && !isError) {
+            const around = view && output.status === 'changed' && !isSecretFile(output.file) ? nowReads(view) : '';
+            return { observation: `Changed: ${output.file} (+${output.added} −${output.removed})${output.note ? `. ${output.note.replace(/\.$/, '')}` : ''}${around ? `. It now reads:\n${around}` : ''}` };
+          }
+          return { observation: isError && auth.allowed ? `<error>${output.error}</error>` : output.error ? `<refused>${output.error}</refused>` : observation({ code: output.exitCode, output: output.output }, seconds) };
+        },
+      });
+      working.splice(start.length, working.length, ...out.rounds);
+      rounds = Math.max(0, rounds - 1);
+      if (out.end === 'format') trouble = 'format';
+      finalText = {
+        done: out.text || tr('C’est terminé.', 'It is done.'),
+        format: [out.text, tr('_Ce modèle n’a pas réussi à donner ses commandes sous une forme lisible. Le travail s’arrête ici._', '_This model could not give its commands in a form that can be read. The work stops here._')].filter(Boolean).join('\n\n'),
+        budget: `${out.reason} ${tr('Le travail fait jusque-là est dans le dossier. Écrivez « continue » pour reprendre.', 'The work done so far is in the folder. Write “continue” to go on.')}`,
+        stopped: '',
+      }[out.end];
+      const broken = out.end === 'done' && executed.length ? await brokenFiles(strict.folder, since) : [];
+      if (broken.length) finalText += `\n\n_OpenLab${tr(' : ', ': ')}${broken.map((b) => `${b.file}${b.line ? tr(`, ligne ${b.line}`, `, line ${b.line}`) : ''}`).join(' ; ')}${tr(' : ce fichier contient encore une erreur d’écriture.', ': this file still has a syntax error.')}_`;
+      // Said again that it is done, with the folder as it was: the person is told, whatever the model says.
+      if (out.end === 'done' && folderChanged(before, strict.folder) === false) finalText += `\n\n_${tr('OpenLab : aucun fichier du dossier n’a changé.', 'OpenLab: no file of the folder has changed.')}_`;
+      else if (out.end === 'done') {
+        const file = unmade(executed, strict.folder);
+        if (file) finalText += `\n\n_${tr(`OpenLab : la dernière modification de ${file} n’a pas été faite.`, `OpenLab: the last change to ${file} was not made.`)}_`;
+      }
+      if (finalText) wrappedEvent({ type: 'delta', content: finalText });
+      return out.end;
+    };
+    let ending = '';
     try {
-      for (; rounds <= maxRounds(); rounds++) {
+      // "Bonjour" in Code: with its tools in sight, a very small model began to run commands. Words alone are answered as in Chat.
+      const greeting = Boolean(strict) && !resume && justWords(asked);
+      if (greeting) toolsDisabled = true;
+      if (strict && !greeting) ending = await oneByOne();
+      for (; (!strict || greeting) && rounds <= maxRounds(); rounds++) {
         if (abortSignal?.aborted) break;
         if (!pending.length) {
           const conclude = rounds >= maxRounds() || idle >= MAX_IDLE;
           let result;
           trace.round();
           parted = executed.length > 0 && /\S[^\n]*$/.test(finalText);
+          affordable();
+          // After the conversation, not in the instructions: the end of an answer costs no more than its start.
+          const asking = conclude ? [...working, { role: 'user', content: CONCLUDE() }] : working;
+          prefix = prefixOf({ tools: toolsDisabled ? [] : tools, systemPrompt, messages: asking });
           try {
-            result = await this._runSingleTurn({
+            // A run without a user is tried again by its queue, later and with its journal.
+            result = await this[interactive ? '_patiently' : '_runSingleTurn']({
+              ...(interactive ? { underway: executed.length > 0 } : {}),
               provider,
               modelId,
-              systemPrompt: conclude ? [systemPrompt, CONCLUDE()].filter(Boolean).join('\n\n') : systemPrompt,
+              conversationId,
+              systemPrompt,
               conclude,
-              messages: working,
+              messages: asking,
               temperature,
               seed,
               maxTokens,
@@ -637,7 +955,8 @@ export class AIRouter {
           } catch (err) {
             // The model wrote a call that its own server could not read (Ollama answers 500 before a word is shown): asked again.
             // The same words would give the same answer: it is told so. What it already made is never lost.
-            if (err.providerStatus === 500 && /does not match the expected|failed to parse|error parsing tool call|invalid character/i.test(err.providerBody || '')) {
+            // Said in the middle of the stream, it has no status of its own (400 here).
+            if (err.providerStatus >= 400 && /does not match the expected|failed to parse|error parsing tool call|invalid character/i.test(err.providerBody || '')) {
               if (garbled++ < 2) {
                 if (garbled === 1) working.push({ role: 'user', content: unreadable() });
                 rounds--;
@@ -646,6 +965,14 @@ export class AIRouter {
               if (filesMade(executed).length) {
                 unfinished = true;
                 break;
+              }
+              // Three times: this model cannot use them (Llama 3.2 3B, a simple note to write). It answers with words, rather
+              // than with the error of its server.
+              if (!toolsDisabled && tools.length) {
+                toolsDisabled = true;
+                onEvent({ type: 'notice', message: tr('Ce modèle n’arrive pas à se servir des outils : il répond sans eux.', 'This model does not manage to use the tools: it answers without them.') });
+                rounds--;
+                continue;
               }
             }
             // A setting this model does not take: left out and said, rather than no answer.
@@ -671,12 +998,19 @@ export class AIRouter {
               continue;
             }
             // A joined document too long for this model: read in part, and said, rather than no answer at all.
-            const tooLong = err.providerStatus >= 400 && ![401, 403, 429].includes(err.providerStatus) && /context|too long|too many tokens|maximum.{0,40}token|n_ctx/i.test(err.providerBody || '');
+            const tooLong = isTooLong(err);
             if (tooLong && shortened < 4 && !working.some((m) => m.images?.length)) {
               const { messages: less, names } = shorterFiles(working, Math.ceil(tokensNeeded(working, systemPrompt, toolsDisabled ? [] : tools) / 2));
               if (names.length) {
                 if (!shortened++) onEvent({ type: 'notice', message: partlyRead(names) });
                 working.splice(0, working.length, ...less);
+                rounds--;
+                continue;
+              }
+              // Not a document, but all that the tools answered: the old outputs go, all at once.
+              const light = lighter(working);
+              if (light) {
+                working.splice(0, working.length, ...light);
                 rounds--;
                 continue;
               }
@@ -689,14 +1023,14 @@ export class AIRouter {
             throw err;
           }
 
-          const roundUsage = result.usage || estimateUsage(JSON.stringify(working.map(({ images: _pictures, ...m }) => m)) + (systemPrompt || ''), result.text);
+          const roundUsage = result.usage || estimateUsage(JSON.stringify(working.map(({ images: _pictures, ...m }) => m)) + (systemPrompt || ''), result.text + callsOf(result));
           if (result.usage?.evalDurationMs) evalMs += result.usage.evalDurationMs;
           usage = addUsage(usage, roundUsage);
           result.text = withoutThinking(result.text);
           const shown = result.text;
           const lone = loneThinking(shown);
           if (lone) wrappedEvent({ type: 'thinking', content: lone.thinking });
-          result.text = withoutMarks(withoutOrders(lone ? lone.text : shown, systemPrompt));
+          result.text = withoutMarks(withoutOrders(lone ? lone.text : shown, orders));
           finalText += result.text;
           if (result.text !== shown) onEvent({ type: 'rewind', text: finalText });
           truncated = Boolean(result.truncated);
@@ -748,10 +1082,27 @@ export class AIRouter {
             working.push({ role: 'assistant', content: '…' }, { role: 'user', content: tr('Tes outils ont répondu. Écris maintenant ta réponse, avec leurs résultats.', 'Your tools have answered. Now write your answer, with their results.') });
             continue;
           }
+          // It says it is done: OpenLab looks in the folder before it is believed. What is wrong is given back to it, once.
+          if (!conclude && !result.toolCalls?.length && narrate && !inspected && !truncated && executed.length && !abortSignal?.aborted) {
+            inspected = true;
+            const defects = (await this.inspect?.({ conversationId, tools: executed, executionMode: mode, signal: abortSignal }).catch(() => [])) || [];
+            if (defects.length) {
+              finalText = finalText.slice(0, finalText.length - result.text.length);
+              onEvent({ type: 'rewind', text: finalText });
+              working.push({ role: 'assistant', content: result.text || '…' }, { role: 'user', content: `${tr('OpenLab a vérifié le dossier. Ceci ne va pas, corrige-le puis conclus :', 'OpenLab checked the folder. This is wrong, fix it then conclude:')}\n${defects.map((d) => `- ${d}`).join('\n')}` });
+              wrappedEvent({ type: 'thinking', content: `${tr('Vérification d’OpenLab :', 'Check by OpenLab:')} ${defects[0].split('\n')[0]}\n\n` });
+              continue;
+            }
+          }
           if (conclude || !result.toolCalls?.length) break;
           if (maxCostUsd > 0 && (computeCost(usage, price, { isLocal }).costUsd || 0) + toolUsd >= maxCostUsd)
             throw Object.assign(new Error(tr('Plafond de coût de cette exécution atteint.', 'Cost limit of this run reached.')), { status: 402, code: 'budget' });
 
+          if (narrate && result.text.trim()) {
+            finalText = finalText.slice(0, finalText.length - result.text.length);
+            onEvent({ type: 'rewind', text: finalText });
+            wrappedEvent({ type: 'thinking', content: `${result.text.trim()}\n\n` });
+          }
           working.push({ role: 'assistant', content: result.text || '', tool_calls: result.toolCalls, gemini_parts: result.geminiParts, ...(result.thinkingBlocks?.length ? { thinking_blocks: result.thinkingBlocks } : {}) });
           pending = [...result.toolCalls];
           onCheckpoint?.(snapshot());
@@ -763,21 +1114,26 @@ export class AIRouter {
           if (abortSignal?.aborted) break;
           const tc = pending[0];
           const fnName = tc.function.name;
-          const parsedArgs = await this.prepareArgs(fnName, safeJson(tc.function.arguments), { conversationId, run });
+          const parsedArgs = await this.prepareArgs(fnName, argsOf(tc), { conversationId, run });
           trace.event({ type: 'tool_start', id: tc.id, name: fnName, args: parsedArgs });
           let calledAt = Date.now();
           let output;
           let extra = null;
           let isError = false;
           const toolDef = tools.find((t) => t.name === fnName);
+          if (!toolDef || !readable(tc.function.arguments)) clumsy++;
           const why = !toolDef && unavailable.find((u) => u.name === fnName)?.reason;
-          let guard = toolDef
+          // Cut or badly written, its arguments are lost: said, never run without them.
+          const lost = toolDef && !readable(tc.function.arguments);
+          let guard = lost
+            ? { kind: 'unreadable', output: { error: tr('Appel illisible, il n’a pas été fait : il a été coupé parce que trop long, ou ses arguments ne sont pas du JSON valide. Refais-le plus court, sans répéter les mêmes lignes.', 'Unreadable call, it was not done: it was cut because it was too long, or its arguments are not valid JSON. Do it again, shorter, without repeating the same lines.') } }
+            : toolDef
             ? guardCall({
                 name: fnName,
                 args: parsedArgs,
                 executed,
                 maxSearches,
-                maxBrowser: Number((this.db.getSetting('browser', {}) || {}).maxActions) || undefined,
+                maxBrowser: browsing,
               })
             : null;
           const theirs = fnName === 'sandbox_file' && byTool.has(String(parsedArgs.name || ''));
@@ -822,6 +1178,8 @@ export class AIRouter {
             sent++;
             calledAt = Date.now(); // the time taken to agree is not the tool's
             trace.event({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass, approvalId: auth.approvalId });
+            // Written before it is done, and closed after: see `resume.running`.
+            if (!['read', 'gated'].includes(auth.toolClass)) onCheckpoint?.(snapshot(tc.id));
             try {
               const early = ahead.get(tc.id);
               const done = await (early?.done || execute(fnName, parsedArgs, toolDef));
@@ -841,12 +1199,20 @@ export class AIRouter {
             output = { ...output };
             delete output.__image;
           }
+          // What the user sees of it (the lines changed, all that a command printed): the model is told in short.
+          let view = null;
+          if (output && typeof output === 'object' && output.__view) {
+            view = output.__view;
+            output = { ...output };
+            delete output.__view;
+          }
           const outputStr = typeof output === 'string' ? output : JSON.stringify(output, null, 2);
           const facts = {
             // Done alone or refused by what the user set, not by a click of theirs.
             ...(auth.free ? { free: true } : {}),
             ...(auth.ruled ? { ruled: true } : {}),
             ms: Date.now() - calledAt,
+            ...(view ? { view } : {}),
             ...(guard ? { guard: guard.kind } : {}),
             ...extra,
             ...(auth.asked || auth.approvalId ? { asked: true } : {}),
@@ -875,6 +1241,12 @@ export class AIRouter {
         }
         if (suspended) break;
         idle = sent ? 0 : idle + 1;
+        const theirs = abortSignal?.aborted ? [] : added();
+        if (theirs.length) {
+          idle = 0;
+          working.push({ role: 'user', content: theirs.map(onTheWay).join('\n\n') });
+          onCheckpoint?.(snapshot());
+        }
         // Two programs failed on a plain document: the safe way is said once, before all the turns are spent.
         if (!redirected && executed.filter(failedProgram).length >= 2 && tools.some((t) => t.name === 'sandbox_file')) {
           const owed = owes();
@@ -939,6 +1311,9 @@ export class AIRouter {
     return {
       suspended,
       checkpoint: suspended ? snapshot() : null,
+      /** The question as it was sent, and all that followed (harness/turns.mjs). */
+      sent: start.at(-1)?.content || '',
+      exchanged: working.slice(start.length),
       text: finalText,
       toolCalls: trace.calls(executed),
       /** The thinking the model gave, or null, and how long all of it took. */
@@ -960,6 +1335,9 @@ export class AIRouter {
       /** The level used and the exact parameter sent; `sent` is null when the model decided by itself. */
       reasoning: { level: reasoning.level, sent: reasoning.sent },
       usageLogId,
+      /** How it ended in the strict loop, and what the model has trouble with: '' | 'format' (one command) | 'tools'. */
+      ending,
+      trouble: trouble || (clumsy >= 3 ? 'tools' : ''),
       // legacy fields
       tokensIn: usage.input + usage.cacheRead + usage.cacheWrite,
       tokensOut: usage.output,
@@ -970,8 +1348,39 @@ export class AIRouter {
   /** Writes the thinking level in a request, and keeps what was really sent. */
   _reason(body, provider, _modelId, reasoning) {
     if (!reasoning) return;
-    const sent = applyReasoning(body, { type: provider.type, engine: provider.id === ENGINE_PROVIDER_ID }, reasoning.level, reasoning.info);
+    const sent = applyReasoning(body, { type: dialectOf(provider), engine: provider.id === ENGINE_PROVIDER_ID }, reasoning.level, reasoning.info);
     if (sent) reasoning.sent = sent;
+  }
+
+  /**
+   * A provider that is busy, or a network that drops: tried again twice, later each time, as long as nothing was shown.
+   * `underway`: the work has begun. A model on this computer that stops and starts again (its server reloads it) does not
+   * end it, and has more time. Before that, a server that is off is told at once. `again`: what was shown is only a step,
+   * that can be said twice.
+   */
+  async _patiently({ underway = false, again = false, ...args }) {
+    const local = isLocalProvider(args.provider);
+    const waits = underway && local ? [...this.waits, this.waits.at(-1) * 4] : this.waits;
+    let shown = false;
+    const onEvent = (ev) => {
+      shown = true;
+      args.onEvent(ev);
+    };
+    for (let n = 0; ; n++) {
+      try {
+        return await this._runSingleTurn({ ...args, onEvent });
+      } catch (err) {
+        const dropped = /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|terminated/i.test(`${err.message} ${err.cause?.code || ''}`);
+        const busy = [429, 502, 503, 504, 529].includes(err.providerStatus) || (local ? underway && (dropped || (err.providerStatus === 500 && !isTooLong(err) && !isUnreadable(err))) : dropped);
+        if (!busy || (shown && !(again && underway && local)) || n >= waits.length || args.abortSignal?.aborted) throw err;
+        const ms = Math.min(20_000, Math.max(waits[n], (Number(err.retryAfter) || 0) * 1000));
+        await new Promise((r) => {
+          const t = setTimeout(r, ms);
+          args.abortSignal?.addEventListener('abort', () => (clearTimeout(t), r()), { once: true });
+        });
+        if (args.abortSignal?.aborted) throw err;
+      }
+    }
   }
 
   async _runSingleTurn(args) {
@@ -996,10 +1405,11 @@ export class AIRouter {
    * memory, docs.ollama.com/context-length): what does not fit is cut without a word.
    * @returns {Promise<{messages:object[], numCtx?:number}>}
    */
-  async _ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent = () => {}, abortSignal }) {
+  async _ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent = () => {}, abortSignal, room = 0 }) {
     const ask = async (path, body) => {
       const res = await fetch(`${provider.base_url.replace(/\/$/, '')}${path}`, {
         ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+        ...NO_HURRY,
         signal: abortSignal,
       });
       return res.ok ? res.json() : null;
@@ -1007,13 +1417,14 @@ export class AIRouter {
     const show = await ask('/api/show', { model: modelId }).catch(() => null);
     if (messages.some((m) => m.files) && show?.capabilities && !show.capabilities.includes('vision')) messages = forTextOnly(messages, modelId);
     const need = tokensNeeded(messages, systemPrompt, tools);
-    if (need <= 4096) return { messages };
+    if (need <= 4096 && !room) return { messages };
     const loaded = async () => ((await ask('/api/ps').catch(() => null))?.models || []).find((m) => m.model === modelId || m.name === modelId)?.context_length || 0;
     // An empty request loads the model as the user set it up: its own size may be enough.
     const current = (await loaded()) || (await ask('/api/generate', { model: modelId }).catch(() => null), await loaded());
     const key = Object.keys(show?.model_info || {}).find((k) => k.endsWith('.context_length'));
-    const size = [8192, 16384, 32768].find((n) => n >= need) || 32768;
-    const numCtx = Math.max(current, Math.min(size, Number(show?.model_info?.[key]) || size));
+    const cap = this.ctxCap.get(modelId) || ROOMS.at(-1);
+    const size = ROOMS.find((n) => n >= Math.max(need, room)) || ROOMS.at(-1);
+    const numCtx = Math.max(current, Math.min(size, cap, Number(show?.model_info?.[key]) || size));
     // The long documents first, then what the tools brought back, then the documents again.
     const over = (list) => tokensNeeded(list, systemPrompt, tools) - numCtx;
     const file = messages.findLast((m) => m.files);
@@ -1028,11 +1439,11 @@ export class AIRouter {
     return { messages: end.messages, numCtx };
   }
 
-  async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
+  async _streamOllama({ provider, modelId, room = 0, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false, watch = null }) {
     let numCtx = 0;
     // Without the room, Ollama drops the oldest messages: a result is left without its call, and some models fail.
     const tight = () => messages.some((m) => m.role === 'tool') && tokensNeeded(messages, systemPrompt, tools) > 4096 + 2048;
-    if (messages.some((m) => m.files) || tight()) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent, abortSignal }));
+    if (room || messages.some((m) => m.files) || tight()) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent, abortSignal, room }));
     const body = {
       model: modelId,
       messages: toOllamaMessages(messages, systemPrompt),
@@ -1050,6 +1461,7 @@ export class AIRouter {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: abortSignal,
+      ...NO_HURRY,
     });
     if (!res.ok) throw await httpFail(res, provider.name);
 
@@ -1057,6 +1469,8 @@ export class AIRouter {
     const toolCalls = [];
     let usage = null;
     let truncated = false;
+    let thought = '';
+    const [inText, inThought] = [repeatWatch(), repeatWatch()];
     for await (const line of sseLines(res)) {
       if (!line.trim()) continue;
       let chunk;
@@ -1065,11 +1479,18 @@ export class AIRouter {
       } catch {
         continue;
       }
-      if (chunk.error) throw Object.assign(new Error(`${provider.name} : ${chunk.error}`), { status: 400 });
+      if (chunk.error) throw Object.assign(new Error(`${provider.name} : ${chunk.error}`), { status: 400, providerStatus: 400, providerBody: String(chunk.error) });
       if (chunk.message?.thinking) onEvent({ type: 'thinking', content: chunk.message.thinking });
       if (chunk.message?.content) {
         text += chunk.message.content;
         onEvent({ type: 'delta', content: chunk.message.content });
+      }
+      if (watch) {
+        thought += chunk.message?.thinking || '';
+        // Leaving the loop closes the connection: Ollama stops writing.
+        const end = watch.blocks === undefined || !chunk.message?.content?.includes('\n') || toolCalls.length ? -1 : endOfReply(text, watch.blocks);
+        if (end >= 0) return { text: text.slice(0, end), toolCalls, usage, truncated: false };
+        if (inText(text) || inThought(thought)) return { text, toolCalls, usage, truncated: true, looped: true };
       }
       for (const tc of chunk.message?.tool_calls || []) {
         toolCalls.push({
@@ -1081,10 +1502,20 @@ export class AIRouter {
       // Ollama documents no stop reason for num_predict: compare the generated count to the limit.
       if (chunk.done && maxTokens > 0 && Number(chunk.eval_count) >= maxTokens) truncated = true;
     }
+    if (numCtx > ROOMS[0]) await this._fitsInMemory(provider, modelId, numCtx);
     return { text, toolCalls, usage, truncated };
   }
 
-  async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
+  /** Spilled out of the video memory, a model crawls: next time, it is given one step less. */
+  async _fitsInMemory(provider, modelId, numCtx) {
+    const ps = await fetch(`${provider.base_url.replace(/\/$/, '')}/api/ps`, { signal: AbortSignal.timeout(1500) }).then((r) => r.json(), () => null);
+    const m = ps?.models?.find((x) => x.model === modelId || x.name === modelId);
+    if (!m?.size_vram || !m.size || m.size_vram >= m.size * 0.95) return;
+    const less = ROOMS.filter((n) => n < numCtx).at(-1);
+    if (less) this.ctxCap.set(modelId, less);
+  }
+
+  async _streamOpenAICompat({ provider, modelId, conversationId = '', systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false, watch = null }) {
     const body = {
       model: modelId,
       messages: toOpenAIMessages(messages, systemPrompt),
@@ -1102,39 +1533,68 @@ export class AIRouter {
       body.tool_choice = conclude ? 'none' : 'auto';
     }
     this._reason(body, provider, modelId, reasoning);
+    const dialect = dialectOf(provider);
+    // OpenLab gives its own instructions: those of Venice would be paid at every call, and could contradict them.
+    if (dialect === 'venice') body.venice_parameters = { include_venice_system_prompt: false };
+    // The same conversation goes back to the machine that already read it.
+    if (conversationId && (dialect === 'venice' || dialect === 'openai')) body.prompt_cache_key = String(conversationId).slice(0, 64);
+    if (conversationId && dialect === 'openrouter') body.session_id = String(conversationId).slice(0, 256);
+    // Claude keeps nothing by itself: it is asked to, up to the last message (OpenRouter passes it on).
+    if (dialect === 'openrouter' && /^~?anthropic\//.test(modelId)) body.cache_control = { type: 'ephemeral' };
+    // Through Venice, only the parts that are marked are kept: nothing was, and each step of a work was paid whole again.
+    if (dialect === 'venice' && modelId.startsWith('claude-')) body.messages = markedForCache(body.messages);
 
     const headers = { 'Content-Type': 'application/json' };
     if (provider.api_key) headers.Authorization = `Bearer ${provider.api_key}`;
     if (provider.type === 'openrouter') headers['X-Title'] = 'OpenLab';
 
     const url = `${provider.base_url.replace(/\/$/, '')}/chat/completions`;
-    let res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: abortSignal });
+    const patience = isLocalProvider(provider) ? NO_HURRY : {};
+    let res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: abortSignal, ...patience });
     if (res.status === 400) {
       // Some local servers reject unknown parameters: retry without stream_options.
       const errText = await res.clone().text().catch(() => '');
       if (/stream_options/i.test(errText)) {
         delete body.stream_options;
-        res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: abortSignal });
+        res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: abortSignal, ...patience });
       }
     }
-    if (!res.ok) throw await httpFail(res, provider.name);
+    if (!res.ok) {
+      const failed = await httpFail(res, provider.name);
+      if (!/roles? must alternate/i.test(failed.providerBody || '')) throw failed;
+      res = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ ...body, messages: alternated(body.messages) }), signal: abortSignal, ...patience });
+      if (!res.ok) throw await httpFail(res, provider.name);
+    }
 
     let text = '';
     const tcMap = new Map();
     let usage = null;
     let truncated = false;
+    let looped = false;
+    let ended = false;
+    let thought = '';
+    const [inText, inThought, inCall] = [repeatWatch(), repeatWatch(), repeatWatch()];
     for await (const raw of sseLines(res)) {
       const line = raw.trim();
       if (!line.startsWith('data:')) continue;
       const payload = line.slice(5).trim();
-      if (payload === '[DONE]') continue;
+      if (payload === '[DONE]') {
+        ended = true;
+        continue;
+      }
       let json;
       try {
         json = JSON.parse(payload);
       } catch {
         continue;
       }
-      if (json.error) throw Object.assign(new Error(`${provider.name} : ${json.error.message || JSON.stringify(json.error)}`), { status: 400 });
+      // Said in the middle of an answer that began well (LM Studio, when its place is full).
+      if (json.error) {
+        const failed = Object.assign(new Error(`${provider.name} : ${json.error.message || JSON.stringify(json.error)}`), { status: 400, providerStatus: 400, providerBody: JSON.stringify(json.error) });
+        failed.message = tooLongText(failed, provider.name) || failed.message;
+        throw failed;
+      }
+      if (json.choices?.[0]?.finish_reason) ended = true;
       // Output limit reached (reasoning tokens count against it on OpenRouter).
       if (json.choices?.[0]?.finish_reason === 'length') truncated = true;
       const delta = json.choices?.[0]?.delta;
@@ -1149,17 +1609,36 @@ export class AIRouter {
       const thinking = delta?.reasoning_content || delta?.reasoning || details;
       if (typeof thinking === 'string' && thinking) onEvent({ type: 'thinking', content: thinking });
       for (const tc of delta?.tool_calls || []) {
-        const idx = tc.index ?? 0;
+        // Without its number, a call that has another identifier is another call.
+        const before = tcMap.get(tc.index ?? Math.max(0, tcMap.size - 1));
+        const idx = tc.index ?? (before && tc.id && tc.id !== before.id ? tcMap.size : Math.max(0, tcMap.size - 1));
         if (!tcMap.has(idx)) tcMap.set(idx, { id: tc.id || `call_${idx}_${Date.now().toString(36)}`, function: { name: '', arguments: '' } });
         const entry = tcMap.get(idx);
         if (tc.id) entry.id = tc.id;
-        if (tc.function?.name) entry.function.name += tc.function.name;
-        if (tc.function?.arguments) entry.function.arguments += tc.function.arguments;
+        // Some servers say the whole name again with each piece, or give the arguments already read.
+        if (tc.function?.name && tc.function.name !== entry.function.name) entry.function.name += tc.function.name;
+        const piece = tc.function?.arguments;
+        if (piece) entry.function.arguments += typeof piece === 'string' ? piece : JSON.stringify(piece);
+        looped ||= inCall(entry.function.arguments);
+      }
+      if (watch) {
+        thought += typeof thinking === 'string' ? thinking : '';
+        looped ||= inText(text) || inThought(thought);
+        // Only on the computer of the user: elsewhere, its real price comes at the very end.
+        const end = watch.blocks === undefined || !delta?.content?.includes('\n') || tcMap.size ? -1 : endOfReply(text, watch.blocks);
+        if (end >= 0) return { text: text.slice(0, end), toolCalls: [], usage, truncated: false, looped: false };
+      }
+      // Leaving the loop closes the connection: its server stops writing.
+      if (looped) {
+        truncated = true;
+        break;
       }
       const u = json.usage || json.x_groq?.usage;
-      if (u) usage = fromOpenAIUsage(u);
+      // Venice says what it billed beside the usage, not inside it.
+      if (u) usage = fromOpenAIUsage(typeof json.cost?.usd === 'number' ? { ...u, cost: json.cost.usd } : u);
     }
-    return { text, toolCalls: [...tcMap.values()], usage, truncated };
+    // Neither its reason to stop nor the last mark: its server went away in the middle.
+    return { text, toolCalls: [...tcMap.values()], usage, truncated: truncated || !ended, looped };
   }
 
   async _streamAnthropic({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, conclude = false }) {
@@ -1171,8 +1650,12 @@ export class AIRouter {
       stream: true,
       messages: toAnthropicMessages(messages),
     };
-    if (systemPrompt) body.system = systemPrompt;
-    if (tools.length) body.tools = tools.map((t) => ({ name: t.name, description: t.description || '', input_schema: schemaOf(t) }));
+    // Kept by Claude up to each mark: the tools, the instructions, then the conversation so far.
+    const mark = { cache_control: { type: 'ephemeral' } };
+    if (systemPrompt) body.system = [{ type: 'text', text: systemPrompt, ...mark }];
+    if (tools.length) body.tools = tools.map((t, i) => ({ name: t.name, description: t.description || '', input_schema: schemaOf(t), ...(i === tools.length - 1 ? mark : {}) }));
+    const end = body.messages.at(-1)?.content;
+    if (Array.isArray(end) && end.length && !/thinking/.test(end.at(-1).type)) end[end.length - 1] = { ...end.at(-1), ...mark };
     if (tools.length && conclude) body.tool_choice = { type: 'none' };
     this._reason(body, provider, modelId, reasoning);
 

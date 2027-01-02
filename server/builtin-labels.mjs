@@ -59,6 +59,9 @@ export const DEFAULT_INSTRUCTIONS = {
   en: 'You are a precise, structured and efficient AI assistant. Reply in English by default unless asked otherwise. When you generate complete code, React apps, HTML, SVG or Mermaid diagrams, wrap them properly so they show up in the artifacts panel.',
 };
 
+/** What the user wrote as instructions, or '' when it is still the text OpenLab came with. */
+export const ownInstructions = (current) => (Object.values(DEFAULT_INSTRUCTIONS).includes(current) ? '' : current || '');
+
 /** Instructions to keep when the language changes: the stock text follows the language, edited text is kept. */
 export function instructionsForLang(current, lang) {
   const stock = Object.values(DEFAULT_INSTRUCTIONS);

@@ -24,9 +24,26 @@ export function formatTokens(n: number | null | undefined): string {
   return v.toLocaleString(loc());
 }
 
+type Tokens = { local_tokens: number; api_tokens: number; subscription_tokens: number };
+export const allTokens = (u: Tokens) => u.local_tokens + u.api_tokens + (u.subscription_tokens || 0);
+/** "local 2 k · API 5 k": a kind that was not used is left out. */
+export const tokensByRoute = (u: Tokens) =>
+  [
+    ['local', u.local_tokens],
+    ['API', u.api_tokens],
+    [tx('abonnement', 'subscription'), u.subscription_tokens],
+  ]
+    .filter(([, n]) => n)
+    .map(([k, n]) => `${k} ${formatTokens(n as number)}`)
+    .join(' · ');
+
+/** What a line of the usage cost: what is not known is said, never shown as free. */
+export const rowCost = (r: { route: string; unknown_cost: number; requests: number; cost_usd: number; estimated: number }, display: UsageDisplay) =>
+  r.route === 'local' ? 'local' : r.route === 'subscription' ? tx('abonnement', 'subscription') : r.unknown_cost === r.requests ? tx('prix inconnu', 'unknown price') : `${formatMoney(r.cost_usd, display, { estimated: r.estimated > 0 })}${r.unknown_cost ? ' +' : ''}`;
+
 /** Price per million tokens. */
 export function formatPerM(usdPerM: number | null | undefined, display: UsageDisplay): string {
-  if (usdPerM === null || usdPerM === undefined) return '?';
+  if (usdPerM === null || usdPerM === undefined) return tx('prix inconnu', 'unknown price');
   if (usdPerM === 0) return '0';
   const v = display.currency === 'EUR' ? usdPerM * display.eurPerUsd : usdPerM;
   return money(v.toLocaleString(loc(), { maximumFractionDigits: v < 1 ? 3 : 2 }), display.currency === 'EUR');
@@ -51,7 +68,9 @@ export const plainText = (md: string) =>
 
 const priceSourceLabels = (): Record<string, string> => ({
   local: tx('Local (gratuit)', 'Local (free)'),
+  subscription: tx('Compris dans votre abonnement', 'Included in your subscription'),
   override: tx('Prix saisi par vous', 'Price you entered'),
+  venice: tx('Tarif Venice', 'Venice price'),
   openrouter: tx('Tarif OpenRouter', 'OpenRouter price'),
   'openrouter-reference': tx('Prix public de référence (OpenRouter)', 'Public reference price (OpenRouter)'),
   reported: tx('Coût facturé par le fournisseur', 'Cost billed by the provider'),

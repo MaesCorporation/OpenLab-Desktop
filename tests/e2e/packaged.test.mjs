@@ -467,11 +467,14 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       await sleep(300);
       [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Permissions des outils').click();
       let panel;
-      for (let i = 0; i < 30 && !(panel && panel.querySelector('select')); i++) {
+      let select;
+      // The list comes from the server: a slow machine once took more than 3 seconds.
+      for (let i = 0; i < 150 && !select; i++) {
         await sleep(100);
         panel = document.querySelector('[data-testid=tool-permissions]');
+        select = panel?.querySelector('select[aria-label="Permission pour code_read_file"]');
       }
-      const select = panel.querySelector('select[aria-label="Permission pour code_read_file"]');
+      if (!select) throw new Error('code_read_file is not in the list: ' + (panel?.innerText.slice(0, 400) || 'no panel'));
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'deny');
       select.dispatchEvent(new Event('change', { bubbles: true }));
       await sleep(400);
@@ -484,37 +487,33 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     expect(perms.names).toContain('code_read_file');
     expect(perms.saved.code_read_file).toBe('deny');
 
-    // Code terminal: runs in the workspace folder, in the packaged backend.
-    const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'openlab-term-'));
-    fs.writeFileSync(path.join(ws, 'marker.txt'), 'x');
-    const term = await evaluate(`(async () => {
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const h = { 'X-OpenLab-App': window.electronAPI.getAppSecret(), 'Content-Type': 'application/json' };
-      await fetch('/api/settings/codeWorkspace', { method: 'POST', headers: h, body: JSON.stringify({ value: { activeFolder: ${JSON.stringify(ws)}, autoApproveReads: true, requireDiffApproval: true } }) });
-      location.reload();
-      return true;
-    })()`).catch(() => true);
-    void term;
-    await waitFor(() => evaluate("document.readyState === 'complete' && !!document.querySelector('textarea')"));
+    // Code terminal: runs in the folder of the session, in the packaged backend. A new project: its folder is made by it.
     const out = await evaluate(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       document.querySelector('[data-testid=mode-code]').click();
       await sleep(300);
-      const panel = document.querySelector('[data-testid=terminal-panel]');
-      panel.querySelector('button[aria-expanded]').click();
+      // The terminal is the one of a session: opened from its panel.
+      const ta = document.querySelector('textarea');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'Salut, sans page');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(150);
+      ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+      for (let i = 0; i < 100 && !document.querySelector('[data-testid=open-terminal]'); i++) await sleep(100);
+      document.querySelector('[data-testid=open-terminal]').click();
       await sleep(300);
+      const panel = document.querySelector('[data-testid=terminal-panel]');
       const input = panel.querySelector('input[aria-label="Commande du terminal"]');
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(process.platform === 'win32' ? 'dir /b' : 'ls')});
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(process.platform === 'win32' ? 'echo x > marker.txt & dir /b' : 'echo x > marker.txt; ls')});
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       for (let i = 0; i < 50; i++) {
         await sleep(100);
         const text = panel.querySelector('[role=log]').innerText;
-        if (text.includes('marker.txt')) return text;
+        if (/^\\s*marker\\.txt\\s*$/m.test(text)) return text;
       }
       return panel.querySelector('[role=log]').innerText;
     })()`);
-    expect(out).toContain('marker.txt');
+    expect(out).toMatch(/^\s*marker\.txt\s*$/m);
     await evaluate("(() => { document.querySelector('[data-testid=mode-chat]').click(); return true; })()");
   });
 
@@ -636,7 +635,7 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     await send('réponse lente stp');
     await waitFor(() => evaluate("document.body.innerText.includes('Je réfléchis longuement')"));
     // The model's reasoning is shown (here already finished, closed) instead of a bare spinner.
-    expect(await evaluate("(document.querySelector('[data-testid=thinking-block]') || {}).innerText || ''")).toMatch(/^Réflexion pendant \d+ seconde/);
+    expect(await evaluate("(document.querySelector('[data-testid=thinking-block]') || {}).innerText || ''")).toMatch(/^Réfléchi pendant \d+ seconde/);
     await evaluate("(() => { document.querySelector('[data-testid=thinking-block] button').click(); return true; })()");
     expect(await evaluate("document.querySelector('[data-testid=thinking-block]').innerText")).toContain('Analysons la demande pas à pas.');
 

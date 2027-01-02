@@ -2,11 +2,12 @@
 // its output streams back. The model never reaches this (it is not a tool), and
 // paired devices are refused (see APP_ONLY_ROUTES in server/index.mjs).
 // Each command is a new process; `cd` is handled here so the folder persists.
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { tr } from '../i18n.mjs';
+import { killTree, spawnShell, userShell } from '../harness/shell.mjs';
+import { consoleText } from '../harness/console.mjs';
 
 const MAX_OUTPUT = 2_000_000; // bytes streamed per command, then truncated
 const MAX_RUNNING = 4;
@@ -35,6 +36,8 @@ export class TerminalSessions {
     if (!workspace) throw Object.assign(new Error(tr('Choisissez d’abord un dossier de travail.', 'Choose a working folder first.')), { status: 400 });
     if (!cmd) throw Object.assign(new Error('Commande vide.'), { status: 400 });
     if (cmd.length > 4000) throw Object.assign(new Error('Commande trop longue.'), { status: 400 });
+    // A new project has no folder until its first file: the first command of the user makes it.
+    fs.mkdirSync(workspace, { recursive: true });
     const cwd = this.folder(workspace);
 
     const cd = cmd.match(/^cd(?:\s+(.*))?$/i);
@@ -55,13 +58,14 @@ export class TerminalSessions {
     if (this.running.size >= MAX_RUNNING)
       throw Object.assign(new Error(tr('Trop de commandes en cours : arrêtez-en une.', 'Too many commands running: stop one.')), { status: 429 });
     const id = crypto.randomUUID();
-    const proc = spawn(cmd, { cwd, shell: true, windowsHide: true, env: { ...process.env, FORCE_COLOR: '0' } });
+    const proc = spawnShell(cmd, { cwd, shell: userShell() });
     this.running.set(id, proc);
     emit({ type: 'start', id, cwd });
     let sent = 0;
+    const read = { out: consoleText(), err: consoleText() };
     const forward = (type) => (chunk) => {
       if (sent >= MAX_OUTPUT) return;
-      const text = chunk.toString('utf-8');
+      const text = read[type].write(chunk);
       sent += chunk.length;
       emit({ type, data: sent > MAX_OUTPUT ? text.slice(0, Math.max(0, text.length - (sent - MAX_OUTPUT))) + '\n[sortie tronquée]\n' : text });
     };
@@ -83,12 +87,7 @@ export class TerminalSessions {
   kill(id) {
     const proc = this.running.get(id);
     if (!proc) return false;
-    if (process.platform === 'win32') {
-      // The shell's children (npm, node…) must go too.
-      spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { windowsHide: true });
-    } else {
-      proc.kill('SIGTERM');
-    }
+    killTree(proc);
     return true;
   }
 

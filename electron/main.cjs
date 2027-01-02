@@ -3,6 +3,7 @@ const {
   BrowserWindow,
   ipcMain,
   dialog,
+  powerSaveBlocker,
   utilityProcess,
   safeStorage,
   systemPreferences,
@@ -14,9 +15,10 @@ const {
 } = require('electron');
 const path = require('path');
 const ipcGuard = require('./ipc-guard.cjs');
+const { createFrameRules } = require('./frames.cjs');
 const fs = require('fs');
 const crypto = require('crypto');
-const { resolveDataDir } = require('./data-dir.cjs');
+const { portableDir, resolveDataDir } = require('./data-dir.cjs');
 const desktop = require('./desktop.cjs');
 const browser = require('./browser.cjs');
 const { systemCheck } = require('./system-check.cjs');
@@ -36,6 +38,9 @@ const headless = isolatedProfile && process.env[`${APP.envPrefix}HEADLESS`] === 
 if (isolatedProfile) {
   app.setPath('userData', path.resolve(process.env[`${APP.envPrefix}USER_DATA_DIR`]));
 }
+/** Not installed, only unzipped (Windows): its data is beside it, and nothing of another OpenLab is copied in it. */
+const portable = isolatedProfile ? '' : portableDir({ exe: process.execPath, packaged: app.isPackaged });
+if (portable) app.setPath('userData', portable);
 const DEV_URL = 'http://localhost:5173';
 const PREFERRED_PORT = APP.defaultPort;
 
@@ -63,7 +68,7 @@ function getDataDir() {
   const res = resolveDataDir(APP, {
     userData: app.getPath('userData'),
     appData: app.getPath('appData'),
-    allowImport: !isolatedProfile,
+    allowImport: !isolatedProfile && !portable,
   });
   if (res.importedFrom) {
     startupNotices.push({
@@ -146,6 +151,16 @@ async function loadDataKey(dataDir) {
   return { hex, protection: 'weak' };
 }
 
+/** A long work is not stopped by the sleep of the computer. The screen can go off. */
+let awake = null;
+function stayAwake(busy) {
+  if (busy && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension');
+  if (!busy && awake !== null) {
+    powerSaveBlocker.stop(awake);
+    awake = null;
+  }
+}
+
 /** Starts the backend inside Electron's own runtime: no system Node.js required. */
 async function startBackend() {
   const dataDir = getDataDir();
@@ -167,6 +182,8 @@ async function startBackend() {
         desktop.refreshTray();
       }
       if (msg.type === 'notification') showNotification(msg.notification);
+      if (msg.type === 'busy') stayAwake(msg.busy);
+      if (msg.type === 'preview') frames.addPreview(String(msg.url));
       if (msg.type === 'browser-need-result') {
         engineAsks.get(msg.id)?.(msg.value ?? null);
         engineAsks.delete(msg.id);
@@ -200,6 +217,7 @@ async function startBackend() {
 
     backend.on('exit', (code) => {
       backend = null;
+      stayAwake(false);
       if (!settled) {
         settled = true;
         reject(new Error(`Le backend s'est arrêté au démarrage (code ${code}).`));
@@ -316,6 +334,8 @@ function isAppUrl(rawUrl) {
   }
 }
 
+const frames = createFrameRules({ isAppUrl });
+
 /** Only accept IPC from our main window's top frame, loaded from our own origin. */
 function isTrustedSender(event) {
   return ipcGuard.isTrustedSender(event, mainWindow, appOrigin());
@@ -369,7 +389,7 @@ function createWindow() {
   });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     try {
-      if (new URL(url).protocol === 'https:') shell.openExternal(url);
+      if (new URL(url).protocol === 'https:' || frames.isPreview(url)) shell.openExternal(url);
     } catch {
       // ignore malformed URLs
     }
@@ -396,8 +416,7 @@ app.on('web-contents-created', (_event, contents) => {
   // let an artifact exfiltrate its content through the URL (risk C5).
   contents.on('will-frame-navigate', (details) => {
     if (details.isMainFrame) return;
-    if (isAppUrl(details.url) || details.url === 'about:blank' || details.url === 'about:srcdoc') return;
-    details.preventDefault();
+    if (!frames.mayLoad(details.url, details.frame?.url)) details.preventDefault();
   });
 });
 
@@ -454,9 +473,10 @@ if (!gotLock) {
     // will-frame-navigate is not emitted for every script navigation of a sandboxed
     // sub-frame (e.g. location.href set while the artifact document is still loading).
     // Cancelling the request itself closes risk C5 for all cases: no sub-frame of the
-    // app may load anything outside the app origin (the URL would carry the data out).
+    // app may load anything outside the app origin (the URL would carry the data out),
+    // but the preview of Code, which loads its own server (frames.cjs).
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
-      const blocked = details.resourceType === 'subFrame' && !isAppUrl(details.url) && /^(https?|wss?|ftp):/i.test(details.url);
+      const blocked = details.resourceType === 'subFrame' && /^(https?|wss?|ftp):/i.test(details.url) && !frames.mayLoad(details.url, details.frame?.url);
       callback({ cancel: blocked });
     });
     createWindow();

@@ -1,9 +1,14 @@
 import { useT, tx } from '../i18n';
 import { Slot } from '../extensions/registry';
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, AudioLines, ChevronDown, Cpu, Folder, Headphones, Loader2, Mic, MicOff, Plus, Sparkles, Square, X, Zap } from 'lucide-react';
+import { ArrowUp, AudioLines, ChevronDown, Cpu, Folder, Headphones, Loader2, Mic, MicOff, Plus, ShieldCheck, Sparkles, Square, X, Zap } from 'lucide-react';
 import { ModelList } from './ModelList';
-import { ReasoningPicker } from './ReasoningPicker';
+import { subscriptionModels } from './Subscriptions';
+import { LevelMenu } from './LevelMenu';
+import { LongWorkLine } from './LongWorkLine';
+import { ModeMenu, modeLabel } from './ModeMenu';
+import { FolderChoice, FolderPill } from './FolderAccess';
+import { appStore, useAppStore } from '../store/appStore';
 import { adjustable, levelLabel } from '../lib/reasoning';
 import { api, getCredentials } from '../services/api';
 import { startRecording, type Recording } from '../lib/recorder';
@@ -34,6 +39,7 @@ interface ComposerProps {
   onSelectProject: (id: string | null) => void;
   skills: Skill[];
   compact?: boolean;
+  placeholder?: string;
   agent?: Agent | null;
 }
 
@@ -53,6 +59,7 @@ export const Composer: React.FC<ComposerProps> = ({
   onSelectProject,
   skills,
   compact = false,
+  placeholder,
   agent = null,
 }) => {
   const t = useT();
@@ -72,9 +79,28 @@ export const Composer: React.FC<ComposerProps> = ({
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const [viewing, setViewing] = useState<number | null>(null);
   const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
-  const [showModelMenu, setShowModelMenu] = useState(false);
-  const [showProjectMenu, setShowProjectMenu] = useState(false);
-  const [showExecMenu, setShowExecMenu] = useState(false);
+  /** One menu at a time, closed by a click elsewhere or by Escape. */
+  const [menu, setMenu] = useState<'project' | 'model' | 'level' | 'mode' | null>(null);
+  const controls = useRef<HTMLDivElement>(null);
+  const toggle = (m: NonNullable<typeof menu>) => setMenu(menu === m ? null : m);
+  useEffect(() => {
+    if (!menu) return;
+    const onDown = (e: MouseEvent) => {
+      if (!controls.current?.contains(e.target as Node)) setMenu(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      setMenu(null);
+      controls.current?.querySelector<HTMLElement>(`[data-menu=${menu}]`)?.focus();
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menu]);
   const [dictation, setDictation] = useState<'idle' | 'starting' | 'recording' | 'transcribing'>('idle');
   const [dictationError, setDictationError] = useState('');
   const { autoRead } = useSpeech();
@@ -83,11 +109,12 @@ export const Composer: React.FC<ComposerProps> = ({
   const recordingRef = useRef<Recording | null>(null);
   const dictationTimer = useRef<number | undefined>(undefined);
 
-  const activeModelObj = models.find((m) => m.fullId === selectedModel) || {
+  const subscribed = useAppStore((s) => s.subscriptions);
+  const activeModelObj = [...models, ...subscriptionModels(subscribed)].find((m) => m.fullId === selectedModel) || {
     fullId: selectedModel,
     name: selectedModel.split(':').slice(1).join(':') || selectedModel || tx('Aucun modèle', 'No model'),
     providerName: selectedModel.split(':')[0] || 'Local',
-    isLocal: /^(openlab|ollama|llamacpp|lmstudio|vllm|custom):/.test(selectedModel),
+    isLocal: /^(openlab|ollama|llamacpp|lmstudio|vllm):/.test(selectedModel),
   };
 
   // Unknown (null) is not "no": the model is then left to answer.
@@ -109,6 +136,15 @@ export const Composer: React.FC<ComposerProps> = ({
           : tx(`${seer ? 'installer' : 'Installer'} ${sight.name}, léger, qui les voit sur cet ordinateur (${sizeText(sight.bytes)})`, `${seer ? 'install' : 'Install'} ${sight.name}, a light one that sees them on this computer (${sizeText(sight.bytes)})`)}
     </button>
   );
+  const folder = useAppStore((s) => s.folder);
+  const inFolder = useAppStore((s) => s.inFolder);
+  const verify = useAppStore((s) => s.verify);
+  const waiting = useAppStore((s) => s.waiting);
+  const longWork = useAppStore((s) => s.longWork);
+  const onWaiting = (id: string, send = false) => window.dispatchEvent(new CustomEvent('openlab:waiting', { detail: { id, send } }));
+  const known = (activeModelObj as AIModel).reasoning?.levels || [];
+  const level = known.includes(reasoningEffort) ? reasoningEffort : '';
+  const control = 'flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors';
   const canSend = (text.trim() !== '' || attachments.length > 0) && !reading.length && (!blind || Boolean(describer));
 
   const nameOf = (id: string) => models.find((m) => m.fullId === id)?.name || id;
@@ -122,7 +158,7 @@ export const Composer: React.FC<ComposerProps> = ({
     : [];
 
   const handleSubmit = () => {
-    if (!canSend || isStreaming) return;
+    if (!canSend) return;
     onSend(text.trim(), attachments, selectedSkillIds, blind ? describer : undefined);
     setDescriber('');
     setText('');
@@ -272,6 +308,31 @@ export const Composer: React.FC<ComposerProps> = ({
               : tx('Transcription sur cet ordinateur…', 'Transcribing on your computer…'))}
         </p>
       )}
+      {longWork.length > 0 && (
+        <ul role="status" data-testid="long-work" className="mb-1.5 flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
+          {longWork.map((w) => (
+            <LongWorkLine key={w.id} work={w} />
+          ))}
+        </ul>
+      )}
+      {waiting.length > 0 && (
+        <ul role="status" data-testid="waiting" className="mb-1.5 flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
+          {waiting.map((w, i) => (
+            <li key={w.id} className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+              <span className="truncate flex-1 min-w-0 text-[var(--text-primary)]" title={w.text}>{w.text}</span>
+              <span className="shrink-0 text-[var(--text-muted)]">{w.held ? tx('pas envoyé', 'not sent') : tx('en attente', 'waiting')}</span>
+              {w.held && i === 0 && (
+                <button type="button" onClick={() => onWaiting(w.id, true)} className="shrink-0 underline underline-offset-2 hover:text-[var(--text-primary)]">
+                  {tx('Envoyer', 'Send')}
+                </button>
+              )}
+              <button type="button" onClick={() => onWaiting(w.id)} aria-label={tx('Retirer ce message', 'Remove this message')} className="shrink-0 p-0.5 rounded hover:text-[var(--text-primary)]">
+                <X className="w-3 h-3" aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {(reading.length > 0 || blind || fileErrors.length > 0) && (
         <div role="status" data-testid="attachment-status" className="mb-1.5 px-2 text-xs text-[var(--danger)]">
           {reading.length > 0 && (
@@ -402,7 +463,7 @@ export const Composer: React.FC<ComposerProps> = ({
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           rows={compact ? 2 : 3}
-          placeholder={agent ? tx(`Écrire à ${agent.name}`, `Write to ${agent.name}`) : t('composer.placeholder')}
+          placeholder={agent ? tx(`Écrire à ${agent.name}`, `Write to ${agent.name}`) : (isStreaming && tx('Ajouter un message : il sera lu pendant le travail', 'Add a message: it is read while the work goes on')) || placeholder || t('composer.placeholder')}
           aria-label={tx('Message', 'Message')}
           className="w-full bg-transparent text-[var(--text-primary)] placeholder-[var(--text-muted)] text-[15px] px-4 pt-3.5 pb-2 resize-none focus:outline-none max-h-52"
         />
@@ -419,6 +480,18 @@ export const Composer: React.FC<ComposerProps> = ({
             >
               <Plus className="w-4 h-4" />
             </button>
+            {!inFolder && !agent && !selectedModel.startsWith('sub-') && (
+              <button
+                type="button"
+                aria-pressed={verify}
+                data-testid="verify-toggle"
+                onClick={() => appStore.set({ verify: !verify })}
+                title={tx('Réponse vérifiée : OpenLab cherche, lit les pages, et compare chaque phrase à sa source.', 'Checked answer: OpenLab searches, reads the pages, and compares each sentence with its source.')}
+                className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs transition-colors ${verify ? 'bg-[var(--accent)]/10 text-[var(--accent)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]'}`}
+              >
+                <ShieldCheck className="w-4 h-4" aria-hidden="true" /> {tx('Réponse vérifiée', 'Checked answer')}
+              </button>
+            )}
             <Slot
               id="chat.composer.toolbar"
               as="span"
@@ -477,7 +550,7 @@ ${t}`
               <Headphones className="w-4 h-4" />
             </button>
 
-            {isStreaming ? (
+            {isStreaming && (
               <button
                 onClick={onStop}
                 title={t('composer.stop')}
@@ -486,7 +559,8 @@ ${t}`
               >
                 <Square className="w-4 h-4 fill-current" />
               </button>
-            ) : (
+            )}
+            {(!isStreaming || canSend) && (
               <button
                 onClick={handleSubmit}
                 disabled={!canSend}
@@ -502,29 +576,28 @@ ${t}`
       </div>
 
       {/* Bottom Controls Bar (Project/Folder, Model/Effort, Auto) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 mt-2.5 px-1 text-xs text-[var(--text-secondary)]">
-        <div className="flex items-center gap-2 relative">
+      <div ref={controls} className="relative flex items-center justify-between gap-2 mt-2.5 px-1 text-xs text-[var(--text-secondary)]">
+        <div className="flex items-center gap-1 relative min-w-0 whitespace-nowrap">
           {/* Project Selector */}
           <div className="relative">
             <button
-              onClick={() => {
-                setShowProjectMenu(!showProjectMenu);
-                setShowModelMenu(false);
-                setShowExecMenu(false);
-              }}
+              data-menu="project"
+              aria-label={activeProject ? activeProject.name : t('composer.project')}
+              aria-expanded={menu === 'project'}
+              onClick={() => toggle('project')}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors"
             >
               <Folder className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-              <span className="text-[var(--text-secondary)]">{activeProject ? activeProject.name : t('composer.project')}</span>
+              {(activeProject || !folder) && <span className="text-[var(--text-secondary)] truncate max-w-32">{activeProject ? activeProject.name : t('composer.project')}</span>}
               <ChevronDown className="w-3 h-3" />
             </button>
 
-            {showProjectMenu && (
+            {menu === 'project' && (
               <div className="absolute bottom-full left-0 mb-1.5 w-60 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-1 z-50">
                 <button
                   onClick={() => {
                     onSelectProject(null);
-                    setShowProjectMenu(false);
+                    setMenu(null);
                   }}
                   className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface-hover)] text-xs text-[var(--text-secondary)]"
                 >
@@ -535,7 +608,7 @@ ${t}`
                     key={p.id}
                     onClick={() => {
                       onSelectProject(p.id);
-                      setShowProjectMenu(false);
+                      setMenu(null);
                     }}
                     className={`w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface-hover)] text-xs flex items-center justify-between ${
                       selectedProjectId === p.id ? 'text-[var(--accent)] font-medium' : 'text-[var(--text-primary)]'
@@ -545,31 +618,32 @@ ${t}`
                     <span className="text-[10px] text-[var(--text-muted)]">{p.documents.length} docs</span>
                   </button>
                 ))}
+                {!agent && <FolderChoice onDone={() => setMenu(null)} />}
               </div>
             )}
           </div>
+          {!agent && <FolderPill />}
         </div>
 
-        <div className="flex items-center gap-1.5">
-          {/* Model & Reasoning Effort Selector */}
-          <div className="relative">
+        <div className="flex items-center justify-end gap-0.5 min-w-0">
+          {/* The model, then how much it thinks: two buttons, each with its own menu. */}
+          {/* In a narrow window its menu starts from the end of the bar: from the button, it would go under the sidebar. */}
+          <div className="relative max-lg:static min-w-0">
             <button
               data-testid="composer-model"
-              onClick={() => {
-                setShowModelMenu(!showModelMenu);
-                setShowProjectMenu(false);
-                setShowExecMenu(false);
-              }}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors"
+              data-menu="model"
+              aria-expanded={menu === 'model'}
+              title={activeModelObj.name}
+              onClick={() => toggle('model')}
+              className={`${control} min-w-0 max-w-full`}
             >
-              <Cpu className="w-3.5 h-3.5 text-[var(--accent)]" />
-              <span className="text-[var(--text-primary)] font-medium max-w-[160px] truncate">{activeModelObj.name}</span>
-              {adjustable(activeModelObj as AIModel) && <span className="text-[var(--text-muted)]">/ {levelLabel((activeModelObj as AIModel).reasoning!.levels.includes(reasoningEffort) ? reasoningEffort : '')}</span>}
-              <ChevronDown className="w-3 h-3" />
+              <Cpu className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" />
+              <span className="text-[var(--text-primary)] font-medium min-w-0 max-w-[220px] truncate">{activeModelObj.name}</span>
+              <ChevronDown className="w-3 h-3 shrink-0" />
             </button>
 
-            {showModelMenu && (
-              <div className="absolute bottom-full right-0 mb-1.5 w-80 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-2 z-50">
+            {menu === 'model' && (
+              <div className="absolute bottom-full right-0 mb-1.5 w-96 max-w-[calc(100vw-2rem)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-2 z-50">
                 <input
                   type="text"
                   value={modelFilter}
@@ -578,53 +652,63 @@ ${t}`
                   placeholder={tx('Rechercher un modèle ou un fournisseur…', 'Search a model or a provider…')}
                   className="w-full px-2.5 py-1.5 mb-2 text-xs bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                 />
-                <div className="px-1 pb-2 mb-1.5 border-b border-[var(--bg-surface-hover)]">
-                  <ReasoningPicker model={models.find((m) => m.fullId === selectedModel)} value={reasoningEffort} onChange={onChangeEffort} />
-                </div>
                 <ModelList
                   models={models}
                   selectedModel={selectedModel}
                   filter={modelFilter}
+                  subscriptions={!agent}
                   onSelect={(id) => {
                     onSelectModel(id);
-                    setShowModelMenu(false);
+                    setMenu(null);
                   }}
                 />
               </div>
             )}
           </div>
 
+          {adjustable(activeModelObj as AIModel) && (
+            <div className="relative shrink-0">
+              <button
+                data-testid="composer-level"
+                data-menu="level"
+                aria-haspopup="menu"
+                aria-expanded={menu === 'level'}
+                aria-label={tx(`Niveau de réflexion : ${levelLabel(level)}`, `Thinking level: ${levelLabel(level)}`)}
+                onClick={() => toggle('level')}
+                className={`${control} ${menu === 'level' ? 'border-[var(--accent)]/50 bg-[var(--accent)]/5' : ''}`}
+              >
+                <span className="text-[var(--text-muted)]" aria-hidden="true">/</span>
+                <span>{levelLabel(level)}</span>
+                <ChevronDown className="w-3 h-3" />
+              </button>
+              {menu === 'level' && (
+                <LevelMenu
+                  model={activeModelObj as AIModel}
+                  value={level}
+                  onChange={(l) => {
+                    onChangeEffort(l);
+                    setMenu(null);
+                  }}
+                />
+              )}
+            </div>
+          )}
+
           {/* Execution Mode Selector */}
-          <div className="relative">
-            <button
-              onClick={() => {
-                setShowExecMenu(!showExecMenu);
-                setShowModelMenu(false);
-                setShowProjectMenu(false);
-              }}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors text-[var(--text-secondary)]"
-            >
+          <div className="relative shrink-0">
+            <button data-testid="composer-mode" data-menu="mode" aria-expanded={menu === 'mode'} onClick={() => toggle('mode')} className={control}>
               <Zap className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-              <span>{executionMode}</span>
+              <span>{modeLabel(executionMode)}</span>
               <ChevronDown className="w-3 h-3" />
             </button>
-            {showExecMenu && (
-              <div className="absolute bottom-full right-0 mb-1.5 w-40 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-1 z-50">
-                {(['Auto', 'Demander', 'Plan'] as const).map((em) => (
-                  <button
-                    key={em}
-                    onClick={() => {
-                      onChangeExecutionMode(em);
-                      setShowExecMenu(false);
-                    }}
-                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-[var(--bg-surface-hover)] ${
-                      executionMode === em ? 'text-[var(--accent)] font-medium' : 'text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {em}
-                  </button>
-                ))}
-              </div>
+            {menu === 'mode' && (
+              <ModeMenu
+                value={executionMode}
+                onChange={(m) => {
+                  onChangeExecutionMode(m);
+                  setMenu(null);
+                }}
+              />
             )}
           </div>
         </div>

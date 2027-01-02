@@ -18,6 +18,8 @@ export const FILE_TOOL = 'sandbox_file';
 export const REGISTRIES = ['pypi.org', 'files.pythonhosted.org', 'registry.npmjs.org'];
 export const KEPT_DAYS = 7;
 const MAX_CODE = 200_000;
+/** What a timer can hold, 23 days: no maximum in practice. */
+const LONGEST = 2_000_000;
 const MAX_FILE = 100 * 1024 * 1024;
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const iso = (d = Date.now()) => new Date(d).toISOString();
@@ -112,7 +114,7 @@ export class Sandbox {
       registries: s.registries === true,
       hosts: [...new Set((Array.isArray(s.hosts) ? s.hosts : []).map(cleanHost).filter((h) => h && !looksPrivate(h)))].slice(0, 100),
       limits: {
-        seconds: num(s.limits?.seconds, LIMITS.seconds, 5, 1800),
+        seconds: num(s.limits?.seconds, LIMITS.seconds, 5, LONGEST),
         memoryMb: num(s.limits?.memoryMb, LIMITS.memoryMb, 256, 16384),
         processes: num(s.limits?.processes, LIMITS.processes, 4, 256),
         cpu: num(s.limits?.cpu, LIMITS.cpu, 10, 100),
@@ -177,6 +179,7 @@ export class Sandbox {
                 'Hosts to reach, only when needed. None for a library that is already there (for pip: pypi.org and files.pythonhosted.org)'
               ),
             },
+            seconds: { type: 'integer', description: tr(`Durée au plus (${this.settings().limits.seconds} sans rien dire). Plus pour un long travail : 10800 pour 3 h`, `Time limit (${this.settings().limits.seconds} when not said). More for a long work: 10800 for 3 h`) },
           },
           required: ['language', 'code'],
         },
@@ -324,6 +327,8 @@ export class Sandbox {
     // Models often ask for the site of the libraries out of habit: nobody is asked for nothing.
     const needless = lang === 'python' && selfSufficient(code) ? REGISTRIES : [];
     const hosts = [...new Set(asked.map(cleanHost).filter((h) => h && !needless.includes(h)))];
+    // On a server shared by others, the limit of its owner holds.
+    const seconds = Number(args?.seconds) > 0 && !this.hosted ? Math.min(LONGEST, Math.ceil(Number(args.seconds))) : 0;
     const state = await this.check();
     const id = crypto.createHash('sha256').update(Sandbox.owner(where)).digest('hex').slice(0, 20);
     const known = new Set([...s.hosts, ...(s.registries ? REGISTRIES : []), ...(this.agreed.get(id) || [])]);
@@ -348,11 +353,12 @@ export class Sandbox {
       code: code.slice(0, MAX_CODE),
       ...(args?.why ? { why: String(args.why).slice(0, 300) } : {}),
       ...(hosts.length ? { hosts } : {}),
+      ...(seconds ? { seconds } : {}),
       _box: {
         isolation: state.ok ? state.kind : 'none',
         reach: this._reach(s, [...(this.agreed.get(id) || []), ...hosts]),
         more,
-        limits: s.limits,
+        limits: { ...s.limits, ...(seconds ? { seconds } : {}) },
         folder: tr('un dossier vide, réservé à cette conversation', 'an empty folder, only for this conversation'),
       },
       ...(parts.length ? { _risk: { consent: 'ask', what: parts.join(tr(' et ', ' and ')) } } : {}),
@@ -445,6 +451,7 @@ export class Sandbox {
       args: [...first, first.length ? path.join(fs.realpathSync.native(work), script) : script],
       allowed: () => this._reach(s, [...lasting, ...agreed]),
       hide: [script],
+      more: args.seconds ? { seconds: args.seconds } : {},
       signal,
       row: { conversationId, run, agentId, author, model, why: args.why, language: args.language, code: args.code },
     });
@@ -470,6 +477,8 @@ export class Sandbox {
         args,
         reads,
         vars,
+        // A skill works as long as it needs: Stop ends it.
+        more: this.hosted ? {} : { seconds: 0 },
         allowed: () => this._reach(s, hosts.map(cleanHost).filter(Boolean)),
         signal,
         row: { conversationId, run: { runId }, agentId, author: name, language: script, code },

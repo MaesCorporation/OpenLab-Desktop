@@ -6,7 +6,7 @@ import { api } from '../../../../services/api';
 import { tx } from '../../../../i18n';
 import { useAppStore } from '../../../../store/appStore';
 import { ModelPicker } from '../../../ModelPicker';
-import { AddSpecialist } from '../../../studies/AddSpecialist';
+import { AddSpecialist } from '../AddSpecialist';
 import { btn, field, panel } from '../../../ui';
 import { Check, Label } from '../../AgentFields';
 import { useToolGroups } from '../../shared';

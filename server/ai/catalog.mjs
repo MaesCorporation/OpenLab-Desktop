@@ -5,6 +5,7 @@ import { isLocalProvider } from './router.mjs';
 import { fromOpenRouterModel } from './pricing.mjs';
 import { fromAnthropic, fromGemini, fromOllama, fromOpenAI } from './reasoning.mjs';
 import { isPrivateHostUrl } from '../security/netguard.mjs';
+import { isVenice } from './venice.mjs';
 
 async function fetchJson(url, options = {}, timeoutMs = 2500) {
   const res = await fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
@@ -25,6 +26,16 @@ export function ollamaContextFromShow(show) {
   return key ? Number(info[key]) || null : null;
 }
 
+/** What Ollama says of the size of a model: { totalParamsB, isMoE, activeParamsB }, as far as it says it. */
+export function sizeFromShow(show) {
+  const info = show?.model_info || {};
+  const at = (end) => Number(info[Object.keys(info).find((k) => k.endsWith(end))]) || 0;
+  const total = Number(info['general.parameter_count']) || 0;
+  const written = /^([\d.]+)\s*([BM])$/i.exec(show?.details?.parameter_size || '');
+  const totalParamsB = total ? total / 1e9 : written ? Number(written[1]) / (written[2].toUpperCase() === 'M' ? 1000 : 1) : undefined;
+  return { ...(totalParamsB ? { totalParamsB } : {}), ...(show?.model_info ? { isMoE: at('.expert_count') > 0 } : {}) };
+}
+
 async function listOllama(p) {
   const tags = await fetchJson(`${base(p)}/api/tags`, {}, 1500);
   const models = tags.models || [];
@@ -39,6 +50,7 @@ async function listOllama(p) {
       id: m.name,
       name: m.name,
       context: ollamaContextFromShow(details[i]),
+      size: sizeFromShow(details[i]),
       sizeBytes: m.size || 0,
       supportsTools: caps.includes('tools'),
       supportsVision: caps.includes('vision'),
@@ -124,6 +136,7 @@ export async function discoverModels(providers, pricing, { localOnly = false, se
         if (p.type === 'ollama') raw = await listOllama(p);
         else if (p.type === 'anthropic') raw = await listAnthropic(p);
         else if (p.type === 'gemini') raw = await listGemini(p);
+        else if (isVenice(p)) raw = (await pricing.veniceCatalog(p, { force: true })).list;
         else if (p.type === 'openrouter') raw = (await pricing.openRouterCatalog()).list;
         else raw = await listOpenAICompat(p);
         status.count = raw.length;
@@ -205,6 +218,7 @@ export function reasoningLookup(pricing) {
   const ask = async (p, id) => {
     if (p.type === 'ollama') return fromOllama(await fetchJson(`${base(p)}/api/show`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: id }) }, 2500));
     if (p.type === 'anthropic') return fromAnthropic(await fetchJson(`${base(p)}/models/${encodeURIComponent(id)}`, { headers: { 'x-api-key': p.api_key, 'anthropic-version': '2023-06-01' } }, 5000));
+    if (isVenice(p)) return (await pricing?.veniceCatalog(p))?.byId.get(id)?.reasoning || null;
     if (!['openrouter', 'openai', 'gemini'].includes(p.type) || !pricing) return null;
     await pricing.openRouterCatalog();
     const same = pricing.reference(p, id)?.reasoning || null;

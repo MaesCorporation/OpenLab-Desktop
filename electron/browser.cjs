@@ -26,6 +26,9 @@ let configured = false;
 let headless = false;
 /** One page on this computer, for the end-to-end tests alone: without a window and on a profile of their own (electron/main.cjs). */
 let testOrigin = '';
+/** Servers a conversation started on this computer, to look at what it makes. Reached from their own pages, never from a page of the web. */
+const ownPages = new Set();
+let opening = '';
 let win = null;
 let chrome = null;
 /** @type {Map<number, {id:number, view:any, kind:'search'|'agent'|'user', cdp:boolean}>} */
@@ -60,6 +63,8 @@ function safeName(name) {
   while (fs.existsSync(path.join(downloadDir, candidate))) candidate = `${stem} (${++n})${ext}`;
   return candidate;
 }
+
+const placeOf = (url) => (URL.canParse(url || '') ? new URL(url).host : '');
 
 // --- The profile ---------------------------------------------------------------------------------------
 
@@ -101,6 +106,7 @@ function browserSession() {
     if (['data:', 'blob:', 'about:'].includes(u.protocol)) return callback({ cancel: false });
     if (!['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol)) return callback({ cancel: true });
     if (testOrigin && u.origin === testOrigin) return callback({ cancel: false });
+    if (ownPages.has(u.host) && (u.href === opening || ownPages.has(placeOf(details.webContents?.getURL())))) return callback({ cancel: false });
     if (isPrivateHost(u.hostname)) return callback({ cancel: true });
     // A name of the web that resolves inside (DNS) is refused too.
     resolvesPrivate(u.hostname, dns.promises.lookup).then(
@@ -736,7 +742,15 @@ async function handle(op, args = {}) {
       return Object.entries(ENGINES).map(([id, e]) => ({ id, label: e.label }));
     case 'open':
       mine();
-      return { tab: await openTab(args.url, { kind: 'agent', select: args.background !== true }) };
+      if (args.own && URL.canParse(args.url) && ['127.0.0.1', 'localhost'].includes(new URL(args.url).hostname)) {
+        ownPages.add(placeOf(args.url));
+        opening = new URL(args.url).href;
+      }
+      try {
+        return { tab: await openTab(args.url, { kind: 'agent', select: args.background !== true }) };
+      } finally {
+        opening = '';
+      }
     case 'navigate':
       return navigate(args);
     case 'snapshot':

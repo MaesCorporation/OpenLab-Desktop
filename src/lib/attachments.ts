@@ -262,17 +262,6 @@ export async function prepareFile(file: File, step: Step = () => {}, signal?: Ab
   return { id, name: own === file ? file.name : own.name, type: own.type, size: own.size, ...content, ...(own === file ? {} : { stored: true }) };
 }
 
-/** The same file for a study: its members read, so what is only seen or heard is written down first. */
-export async function toDocument(file: File, model: string, step: Step = () => {}, signal?: AbortSignal): Promise<{ name: string; dataBase64?: string; content?: string }> {
-  const kind = kindOf(file);
-  if (kind === 'text' || (kind === 'document' && file.size <= MAX_BYTES && !(await isScanned(file)))) return { name: file.name, dataBase64: await toBase64(file) };
-  const ready = await prepareFile(file, step, signal);
-  if (!previewOf(ready) && !ready.sound) throw new Error(ready.note || tx('aucun texte lisible', 'no readable text'));
-  step(tx('description par le modèle…', 'described by the model…'));
-  return { name: file.name, content: (await api.describeMedia(ready, model, signal)).text };
-}
-const isScanned = async (file: File) => /\.pdf$/i.test(file.name) && Boolean((await api.attachmentText({ filename: file.name, mimeType: file.type, dataBase64: await toBase64(file) }).catch(() => null))?.scanned);
-
 /** crypto.randomUUID is missing on a phone connected without HTTPS. */
 function uuid() {
   const b = crypto.getRandomValues(new Uint8Array(16));

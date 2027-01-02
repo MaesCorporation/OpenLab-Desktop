@@ -10,9 +10,23 @@ name: Release
 #   macOS   : MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD (Developer ID Application .p12)
 #             APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID (notarization)
 
+#
+# By hand (Run workflow): "OpenLab Essai", another name, data folder and port, joined to a DRAFT release under the name
+# given. With the very version of the project as the name, the real OpenLab, as a draft too. No tag is made, nothing is public, and a real OpenLab on the same computer is not touched by a trial.
+
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      nom:
+        description: Nom du brouillon, ex. 1.3.0-essai-vague1, ou 1.3.0 / Name of the draft
+        type: string
+        required: true
+      mac:
+        description: Inclure Mac / Include Mac
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -20,6 +34,7 @@ permissions:
 jobs:
   # Nothing is built for a release before this very version is green on the three systems, packaged app included.
   check:
+    if: github.event_name == 'push'
     name: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -32,6 +47,7 @@ jobs:
       os: ${{ matrix.os }}
 
   release:
+    if: github.event_name == 'push'
     name: Build and upload (${{ matrix.os }})
     needs: check
     runs-on: ${{ matrix.os }}
@@ -99,7 +115,7 @@ jobs:
         shell: bash
         run: |
           cd release
-          for f in *.exe *.dmg *.AppImage *.deb; do
+          for f in *.exe *.zip *.dmg *.AppImage *.deb; do
             # `if`, not `&&`: a missing pattern (no .AppImage on macOS) must not fail the step.
             if [ -f "$f" ]; then sha256sum "$f" 2>/dev/null || shasum -a 256 "$f"; fi
           done | tee SHA256SUMS-${{ runner.os }}.txt
@@ -107,3 +123,104 @@ jobs:
         with:
           draft: true
           files: release/SHA256SUMS-${{ runner.os }}.txt
+
+  essai:
+    if: github.event_name == 'workflow_dispatch'
+    name: Essai (${{ matrix.os }}, ${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.mac && '[{"os":"windows-latest","arch":"x64"},{"os":"ubuntu-latest","arch":"x64"},{"os":"macos-latest","arch":"arm64"},{"os":"macos-latest","arch":"x64"}]' || '[{"os":"windows-latest","arch":"x64"},{"os":"ubuntu-latest","arch":"x64"}]') }}
+    env:
+      NOM: ${{ inputs.nom }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run vendor
+      - name: Build OpenLab Essai
+        shell: bash
+        run: node scripts/build-essai.mjs --arch ${{ matrix.arch }} --version "$NOM"
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: The portable zip opens, starts, and keeps its data beside it
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem release/essai/*Portable*.zip | Select-Object -First 1
+          $to = Join-Path $env:RUNNER_TEMP 'portable'
+          Expand-Archive $zip.FullName $to
+          if (-not (Test-Path (Join-Path $to 'LISEZ-MOI.txt'))) { throw 'LISEZ-MOI.txt is missing.' }
+          $exe = Get-ChildItem $to -Directory | Get-ChildItem -Filter 'OpenLab*.exe' | Select-Object -First 1
+          $p = Start-Process $exe.FullName -PassThru
+          $base = $null
+          foreach ($i in 1..60) {
+            Start-Sleep 1
+            $base = Get-ChildItem (Join-Path $exe.DirectoryName 'OpenLab-Donnees') -Recurse -Filter '*.sqlite' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($base) { break }
+          }
+          taskkill /pid $p.Id /T /F | Out-Null
+          if (-not $base) { throw 'The portable version did not write its data beside it.' }
+          "OK : $($base.FullName)"
+      - name: Names and checksums
+        shell: bash
+        run: |
+          mkdir envoi
+          find release/essai -maxdepth 1 -type f \( -name '*.exe' -o -name '*.zip' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' \) | while read -r f; do
+            n="$(basename "$f")"
+            # A Mac makes both kinds: each job sends its own, or the two would be written over each other.
+            case "$RUNNER_OS:$n" in macOS:*-${{ matrix.arch }}.*) ;; macOS:*) continue ;; esac
+            cp "$f" "envoi/${n// /-}"
+          done
+          cd envoi && for f in *; do sha256sum "$f" 2>/dev/null || shasum -a 256 "$f"; done > "../SHA256SUMS-${{ runner.os }}-${{ matrix.arch }}.txt"
+          mv ../SHA256SUMS-*.txt . && cat SHA256SUMS-*.txt && ls -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: essai-${{ runner.os }}-${{ matrix.arch }}
+          path: envoi/*
+          if-no-files-found: error
+          retention-days: 30
+
+  brouillon:
+    if: github.event_name == 'workflow_dispatch'
+    name: Brouillon privé
+    needs: essai
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: essai-*
+          path: envoi
+          merge-multiple: true
+      - name: Draft release (no tag, not public)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOM: ${{ inputs.nom }}
+        run: |
+          # A trial, or the very version of the project: still a draft, without a tag, and without an update file.
+          v="$(node -p "require('./package.json').version")"
+          intro="$(head -n 3 docs/ESSAI.md)"
+          case "$NOM" in
+            *-essai-*) ;;
+            "$v") intro="$(cat docs/AVANT-PUBLICATION.md)" ;;
+            *) echo "Le nom doit contenir -essai-, ou être $v" >&2; exit 1 ;;
+          esac
+          cat envoi/SHA256SUMS-*.txt | tr -d '*' | sort -k2 > SHA256SUMS.txt && rm envoi/SHA256SUMS-*.txt
+          # What was built is what is sent: every file once, with the print it had when it was made.
+          test -z "$(awk '{print $2}' SHA256SUMS.txt | uniq -d)"
+          test "$(wc -l < SHA256SUMS.txt)" = "$(ls envoi | wc -l)"
+          (cd envoi && sha256sum -c ../SHA256SUMS.txt)
+          { echo "$intro"; tail -n +4 docs/ESSAI.md; echo; echo '```'; cat SHA256SUMS.txt; echo '```'; } > notes.md
+          # The same name again replaces the draft of that name, once the new one is whole. Never a published one.
+          old() { gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft and .tag_name == env.NOM) | .id'; }
+          before="$(old)"
+          gh release create "$NOM" envoi/* SHA256SUMS.txt --draft --prerelease --latest=false --target "$GITHUB_SHA" --title "OpenLab $NOM" --notes-file notes.md
+          for id in $before; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done

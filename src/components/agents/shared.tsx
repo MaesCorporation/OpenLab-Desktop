@@ -63,14 +63,21 @@ export interface ToolGroup {
 /** The last list, so that a form that opens does not first say that there is no tool. */
 let lastTools: string[] | null = null;
 
+/** Said on the window when a server was just added: the lists of tools on the screen read them again. */
+export const TOOLS_CHANGED = 'openlab:tools';
+
 /** Only what is turned on: an agent cannot have more than OpenLab. null: not known yet, which is not "none". */
 export function useToolGroups(): ToolGroup[] | null {
   const [names, setNames] = useState<string[] | null>(lastTools);
   useEffect(() => {
-    api
-      .listTools()
-      .then((r) => setNames((lastTools = r.tools.map((t) => t.name))))
-      .catch(() => setNames((n) => n || []));
+    const load = () =>
+      api
+        .listTools()
+        .then((r) => setNames((lastTools = r.tools.map((t) => t.name))))
+        .catch(() => setNames((n) => n || []));
+    void load();
+    window.addEventListener(TOOLS_CHANGED, load);
+    return () => window.removeEventListener(TOOLS_CHANGED, load);
   }, []);
   if (!names) return null;
   const known: ToolGroup[] = [
@@ -91,6 +98,6 @@ export function useToolGroups(): ToolGroup[] | null {
   const servers = [...new Set(names.filter((n) => n.startsWith('mcp__')).map((n) => n.split('__')[1]))];
   return [
     ...known.filter((g) => names.some((n) => n === g.id || (g.id.endsWith('_') && n.startsWith(g.id)))),
-    ...servers.map((s) => ({ id: `mcp__${s}__`, label: tx(`Serveur MCP « ${s} »`, `MCP server “${s}”`), help: tx('l’écriture : selon sa liberté', 'writing: by its freedom') })),
+    ...servers.map((s) => ({ id: `mcp__${s}__`, label: tx(`Serveur MCP « ${s.replace(/_/g, ' ')} »`, `MCP server “${s.replace(/_/g, ' ')}”`), help: tx('l’écriture : selon sa liberté', 'writing: by its freedom') })),
   ];
 }

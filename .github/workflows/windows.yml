@@ -1,0 +1,62 @@
+name: Windows
+
+# The accents test alone, on a real Windows: an answer in two minutes instead of ten. Runs when this file changes.
+# It showed that `chcp` changes nothing for `echo` and `dir`, and that PowerShell 5.1 took 16 seconds for each command.
+
+on:
+  push:
+    branches: [feat/1.3-harness-refonte]
+    paths: [.github/workflows/windows.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  accents:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Step by step
+        run: node scripts/windows-accents.mjs
+      - run: npx vitest run tests/features/accents.test.mjs
+
+  # The button « Vérifier et utiliser » of Claude, with the real program and no account. By npm, it was never found.
+  claude:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [npm, native, winget]
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Claude Code, by ${{ matrix.way }}
+        shell: pwsh
+        run: |
+          switch ('${{ matrix.way }}') {
+            'npm' { npm install -g @anthropic-ai/claude-code }
+            'native' { irm https://claude.ai/install.ps1 | iex }
+            'winget' { winget install --id Anthropic.ClaudeCode -e --silent --accept-source-agreements --accept-package-agreements }
+          }
+      - name: Found, asked, and the adapter started
+        run: node scripts/windows-claude.mjs ${{ matrix.way }}

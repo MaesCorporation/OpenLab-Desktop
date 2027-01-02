@@ -375,10 +375,4 @@ describe('looking again', () => {
     await srv.send({ content: 'Salut' });
     expect(toolsOf(srv.model.seen[0])).not.toContain('media_look');
   });
-  it('a photo for a study is written down first', async () => {
-    const srv = await start(seer);
-    const out = await srv.api('POST', '/api/attachments/describe', { attachment: photo('plan.png'), model: 'fake:m' });
-    expect(out.text).toContain('Résumé de plan.png');
-    expect(out.text).toContain('RUE 12');
-  });
 });
