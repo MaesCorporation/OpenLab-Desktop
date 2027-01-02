@@ -165,7 +165,7 @@ describe('the catalogue', () => {
     program('echo "2.1.358 (Claude Code)"', 'exit 1');
     expect(await click()).toMatchObject({ why: expect.stringContaining('n’a pas dit'), command: '' });
     program('echo "2.1.358 (Claude Code)"', `echo '{"loggedIn":false}'; exit 1`);
-    expect(await click()).toMatchObject({ why: expect.stringContaining('pas connecté'), command: `"${file}"` });
+    expect(await click()).toMatchObject({ state: 'connect', why: expect.stringContaining('pas connecté'), command: `"${file}"` });
     program('echo "2.1.358 (Claude Code)"', `echo '{"loggedIn":true,"authMethod":"api_key"}'`);
     expect(await click()).toMatchObject({ why: expect.stringContaining('clé API') });
   });

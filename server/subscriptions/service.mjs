@@ -18,7 +18,7 @@ const IDLE = 15 * 60_000;
 const SIGN_IN = 10 * 60_000;
 /** A program of 300 MB, read for the first time by an antivirus. */
 const FIRST_START = 60_000;
-const told = ({ why, command }) => Object.assign(new Error(why), { command });
+const told = ({ why, command = '' }) => Object.assign(new Error(why), { command }); // for the user to do, before anything is installed
 const KEY = () => tr('Ce programme est connecté avec une clé API, qui est facturée. Connectez-le avec votre abonnement.', 'This program is signed in with an API key, which is billed. Sign it in with your subscription.');
 const fail = (status, message, code = '') => Object.assign(new Error(message), { status, code });
 const text = (v, max) => String(v ?? '').slice(0, max);
@@ -144,7 +144,7 @@ export class Subscriptions {
         async (e) => {
           const { state } = await this._look(s).catch(() => ({ state: 'install' }));
           // Said with its hour: the same words twice would look like a button that does nothing.
-          return job.abort.signal.aborted ? { state, why: '' } : { state, why: text(e.message, 600), command: e.command || '', checkedAt: Date.now() };
+          return job.abort.signal.aborted ? { state, why: '' } : { state: state === 'install' && 'command' in e ? 'connect' : state, why: text(e.message, 600), command: e.command || '', checkedAt: Date.now() };
         }
       )
       .then(({ state, why, ...more }) => {
@@ -230,8 +230,8 @@ export class Subscriptions {
   async _must(s, theirs) {
     const signed = await this._signed(s, s.status(theirs), FIRST_START);
     if (signed === 'no') throw told(s.signIn(theirs));
-    if (signed === 'key') throw new Error(KEY());
-    if (signed === 'mute') throw new Error(tr(`${s.by} est trouvé, mais n’a pas dit s’il est connecté. Réessayez dans une minute.`, `${s.by} was found, but did not say whether it is signed in. Try again in a minute.`));
+    if (signed === 'key') throw told({ why: KEY() });
+    if (signed === 'mute') throw told({ why: tr(`${s.by} est trouvé, mais n’a pas dit s’il est connecté. Réessayez dans une minute.`, `${s.by} was found, but did not say whether it is signed in. Try again in a minute.`) });
   }
 
   /** The programs OpenLab installed go away. The account stays signed in for the user's own program. */
