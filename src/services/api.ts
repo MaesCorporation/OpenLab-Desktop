@@ -766,6 +766,8 @@ export const api = {
 
   /** Words for the model while it works. No content: taken back. */
   addToAnswer: (conversationId: string, id: string, content = '') => request('/api/chat/add', { method: 'POST', body: JSON.stringify({ conversationId, id, content }) }),
+  /** A tool that takes too long: the answer goes on without it. */
+  skipTool: (conversationId: string, id: string) => request('/api/chat/skip', { method: 'POST', body: JSON.stringify({ conversationId, id }) }),
   async streamChat(payload: any, onEvent: (ev: any) => void, signal?: AbortSignal): Promise<void> {
     const res = await fetch('/api/chat/send', {
       method: 'POST',

@@ -5,6 +5,7 @@ import { ArrowUp, AudioLines, ChevronDown, Cpu, Folder, Headphones, Loader2, Mic
 import { ModelList } from './ModelList';
 import { subscriptionModels } from './Subscriptions';
 import { LevelMenu } from './LevelMenu';
+import { LongWorkLine } from './LongWorkLine';
 import { ModeMenu, modeLabel } from './ModeMenu';
 import { FolderChoice, FolderPill } from './FolderAccess';
 import { appStore, useAppStore } from '../store/appStore';
@@ -139,6 +140,7 @@ export const Composer: React.FC<ComposerProps> = ({
   const inFolder = useAppStore((s) => s.inFolder);
   const verify = useAppStore((s) => s.verify);
   const waiting = useAppStore((s) => s.waiting);
+  const longWork = useAppStore((s) => s.longWork);
   const onWaiting = (id: string, send = false) => window.dispatchEvent(new CustomEvent('openlab:waiting', { detail: { id, send } }));
   const known = (activeModelObj as AIModel).reasoning?.levels || [];
   const level = known.includes(reasoningEffort) ? reasoningEffort : '';
@@ -305,6 +307,13 @@ export const Composer: React.FC<ComposerProps> = ({
               ? tx('Je vous écoute… Cliquez sur le micro pour terminer.', 'Listening… Click the microphone to finish.')
               : tx('Transcription sur cet ordinateur…', 'Transcribing on your computer…'))}
         </p>
+      )}
+      {longWork.length > 0 && (
+        <ul role="status" data-testid="long-work" className="mb-1.5 flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
+          {longWork.map((w) => (
+            <LongWorkLine key={w.id} work={w} />
+          ))}
+        </ul>
       )}
       {waiting.length > 0 && (
         <ul role="status" data-testid="waiting" className="mb-1.5 flex flex-col gap-1 text-xs text-[var(--text-secondary)]">

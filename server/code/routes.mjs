@@ -85,7 +85,7 @@ export function createCodeRoutes({ db, code, sessions, previews, github, asks, d
     if (action === 'tests') {
       const command = testCommandOf(folder.path);
       if (!command) throw fail(404, tr('Aucune commande de tests dans ce dossier.', 'No test command in this folder.'));
-      const r = await runCommand({ command, cwd: folder.path, timeoutMs: 600_000 });
+      const r = await runCommand({ command, cwd: folder.path, timeoutMs: 86_400_000 });
       return { command, code: r.code, ms: r.ms, output: r.output.slice(-40_000), tests: testsIn(r.output) };
     }
     return null;

@@ -122,7 +122,7 @@ describe('a program in a chat', () => {
     const s = await api('POST', '/api/sandbox/settings', {
       enabled: false,
       hosts: ['https://exemple.fr/x', '10.0.0.1'],
-      limits: { seconds: 99999, memoryMb: 1024 },
+      limits: { seconds: 9_999_999, memoryMb: 1024 },
       autre: 1,
     });
     expect(s.settings).toMatchObject({ enabled: false, hosts: ['exemple.fr'], registries: false, limits: { seconds: 600, memoryMb: 1024 } });

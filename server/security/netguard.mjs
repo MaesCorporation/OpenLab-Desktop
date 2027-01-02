@@ -121,7 +121,7 @@ export function guardedLookup(hostname, options, callback) {
  * `onlyPrivate`: the address must be on this computer or its network (with `allowPrivate`).
  * `cut`: the answer was longer than maxBytes, and only its beginning is there.
  */
-export async function guardedRequest(rawUrl, { method = 'GET', headers = {}, body, timeoutMs = 15000, allowPrivate = false, onlyPrivate = false, maxBytes = 2_000_000 } = {}) {
+export async function guardedRequest(rawUrl, { method = 'GET', headers = {}, body, timeoutMs = 15000, allowPrivate = false, onlyPrivate = false, maxBytes = 2_000_000, signal } = {}) {
   const u = await assertPublicUrl(rawUrl, { allowPrivate });
   const ip = u.hostname.replace(/^\[|\]$/g, '');
   if (onlyPrivate && net.isIP(ip) && !isPrivateAddress(ip)) throw Object.assign(new Error(tr(`Accès refusé : ${ip} n’est pas sur votre réseau.`, `Access denied: ${ip} is not on your network.`)), { code: 'EPRIVATE' });
@@ -129,7 +129,7 @@ export async function guardedRequest(rawUrl, { method = 'GET', headers = {}, bod
   return new Promise((resolve, reject) => {
     const req = mod.request(
       u,
-      { method, headers, timeout: timeoutMs, ...(onlyPrivate ? { lookup: privateLookup } : allowPrivate ? {} : { lookup: guardedLookup }) },
+      { method, headers, timeout: timeoutMs, ...(signal ? { signal } : {}), ...(onlyPrivate ? { lookup: privateLookup } : allowPrivate ? {} : { lookup: guardedLookup }) },
       (res) => {
         const chunks = [];
         let size = 0;

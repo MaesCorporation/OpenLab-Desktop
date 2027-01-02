@@ -1,6 +1,6 @@
 // A model that goes round in circles is stopped by the backend, and told why.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { guardCall, queryKey, searchOutcome } from '../../server/ai/toolguard.mjs';
+import { FREE_SEARCHES, guardCall, queryKey, searchOutcome } from '../../server/ai/toolguard.mjs';
 import { describeAction } from '../../src/lib/actions.ts';
 import { nothingSaid, notDone, searchReport } from '../../server/connectors/report.mjs';
 import { webSearch } from '../../server/connectors/websearch.mjs';
@@ -294,10 +294,9 @@ describe('a large model', () => {
   const empty = (query) => ({ name: 'connector_web_search', args: { query }, output: '{"status":"no_results","results":[]}' });
   const found = (query) => ({ name: 'connector_web_search', args: { query }, output: '{"status":"ok","results":[{"url":"https://a.fr"}]}' });
   const words = Array.from({ length: 30 }, (_, i) => `sujet${i} detail${i}`);
-  it('searches as much as it needs, and is only stopped in a dead end', () => {
-    expect(ask('encore autre chose', words.map(found), 100)).toBe(null);
-    expect(ask('encore autre chose', words.slice(0, 5).map(empty), 100)).toBe(null);
-    expect(ask('encore autre chose', words.slice(0, 6).map(empty), 100)?.kind).toBe('stopped');
+  it('searches as much as it needs; a small one is stopped in a dead end', () => {
+    expect(ask('encore autre chose', words.map(found), FREE_SEARCHES)).toBe(null);
+    expect(ask('encore autre chose', words.map(empty), FREE_SEARCHES)).toBe(null);
     expect(ask('encore autre chose', words.slice(0, 2).map(empty))?.kind).toBe('stopped');
   });
 });

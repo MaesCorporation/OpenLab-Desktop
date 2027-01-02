@@ -25,6 +25,9 @@ function partOf(text, from = 0) {
   return text.length <= end ? text.slice(at) : `${text.slice(at, end)}\n[${tr(`Suite : ${text.length - end} caractères de plus, avec from: ${end}`, `To be continued: ${text.length - end} more characters, with from: ${end}`)}]`;
 }
 
+/** The end of a long output says how it went: it is kept with the beginning. */
+const bothEnds = (s, max) => (s.length <= max ? s : `${s.slice(0, max / 2)}\n[… ${tr(`${s.length - max} caractères coupés ici : écris la sortie dans un fichier pour la lire en entier`, `${s.length - max} characters cut here: write the output to a file to read it whole`)} …]\n${s.slice(-max / 2)}`);
+
 export class ConnectorRegistry {
   /**
    * @param {object} db
@@ -535,8 +538,9 @@ export class ConnectorRegistry {
       if (!this._getConfig('shell')?.enabled) throw new Error(tr('Connecteur Terminal désactivé.', 'Terminal connector is off.'));
       // Approval is enforced upstream by the execution policy (security/policy.mjs).
       return new Promise((resolve) => {
-        exec(args.command, { cwd: args.cwd || process.cwd(), timeout: 15000, windowsHide: true, signal }, (err, stdout, stderr) => {
-          resolve({ exitCode: err ? err.code || 1 : 0, stdout: stdout.slice(0, 15000), stderr: stderr.slice(0, 5000) });
+        // As long as it needs: Stop, or letting go of it, ends it.
+        exec(args.command, { cwd: args.cwd || process.cwd(), maxBuffer: 50_000_000, windowsHide: true, signal }, (err, stdout, stderr) => {
+          resolve({ exitCode: err ? err.code || 1 : 0, stdout: bothEnds(stdout, 30_000), stderr: bothEnds(stderr, 10_000) });
         });
       });
     }
@@ -552,7 +556,9 @@ export class ConnectorRegistry {
         headers: args.body ? { 'Content-Type': 'application/json' } : {},
         body: args.body || undefined,
         allowPrivate: cfg.allowPrivateNetwork === true,
-        timeoutMs: Number(cfg.timeoutMs) || 30_000,
+        // Silent for too long: a page is down, a service asked to make something may be at work.
+        timeoutMs: Number(cfg.timeoutMs) || (/^(?:GET|HEAD)$/i.test(args.method || 'GET') ? 60_000 : 0),
+        signal,
       });
       const source = await res.text();
       // What a page says, not its style sheets: these alone used to fill what the model reads.

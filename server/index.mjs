@@ -94,6 +94,8 @@ import { createProjectRoutes, Projects } from './projects/projects.mjs';
 import { ProjectPackages } from './projects/package.mjs';
 import { nodePath } from './sandbox/platform.mjs';
 import { keepOldStudies } from './storage/old-studies.mjs';
+import { Waits } from './ai/waits.mjs';
+import { carriesSecret } from './security/auto.mjs';
 import { isSubscription, Subscriptions } from './subscriptions/service.mjs';
 import { answerMessage, attachedNames, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
 import { Freedom } from './agents/freedom.mjs';
@@ -392,6 +394,8 @@ export async function startServer({
   githubOptions = {},
   /** Tests only: other programs in place of those of the subscriptions. */
   subscriptionOptions = {},
+  /** Tests: how long a tool works before the user is told. */
+  waitOptions = {},
   sandboxOptions = {},
   /** Tells the desktop shell whether the agent is paused. */
   onProactiveState = () => {},
@@ -401,6 +405,8 @@ export async function startServer({
   onOpenFolder = null,
   /** Tells the desktop shell the address of a preview, before the window shows it: every other one is refused there. */
   onPreview = null,
+  /** Told when a model starts to work, and when none does any more: the computer must not fall asleep meanwhile. */
+  onBusy = null,
   /** OpenLab's browser, in the desktop app: `ask(op, args)`. null on a server, or without Electron. */
   browser = null,
   /**
@@ -657,7 +663,15 @@ export async function startServer({
   const folderAsks = new Map();
   const code = new CodeTools({ outputs: new Outputs(db.dataDir) });
   const github = new GitHub({ db, localOnly: () => isLocalOnly(db), ...githubOptions });
-  const executeUnifiedTool = async (name, args, opts = {}) => {
+  const waits = new Waits({
+    tell: (conversationId, calls) => broadcast({ type: 'tool_waits', conversationId, calls }, () => null),
+    alive: (name) => mcpManager.alive(name),
+    ...waitOptions,
+  });
+  /** In a conversation, the user can let go of one tool that takes too long for them. A run has its own limits. */
+  const executeUnifiedTool = (name, args, opts = {}) =>
+    opts.conversationId && !opts.run && name !== DELEGATE_TOOL ? waits.run({ conversationId: opts.conversationId, name, signal: opts.signal }, (signal) => doTool(name, args, { ...opts, signal })) : doTool(name, args, opts);
+  const doTool = async (name, args, opts) => {
     const agent = opts.run?.agent || (opts.run?.agentId ? agents.raw(opts.run.agentId) : agents.ofConversation(opts.conversationId));
     const reason = blockedReason(name, args) || agents.blockedReason(agent, name, args);
     if (reason && name === SEARCH_TOOL) {
@@ -679,7 +693,7 @@ export async function startServer({
       const [, pluginId, tool] = name.split('__');
       if (!plugins.enabled().some((x) => x.id === pluginId && x.manifest.tools.some((t) => t.name === tool)))
         throw new Error(tr(`Outil de plugin indisponible : ${name}`, `Plugin tool unavailable: ${name}`));
-      return pluginBridge.call(pluginId, tool, args);
+      return pluginBridge.call(pluginId, tool, args, { signal: opts.signal });
     }
     if (name === LOOK_TOOL) {
       // A specialist works in the conversation of the one that asked it.
@@ -757,6 +771,17 @@ export async function startServer({
   const pricing = new PricingService(db);
   const localEngine = new LocalEngine(db.dataDir, { ...engineOptions, onChange: (what) => broadcast({ type: 'local_models_updated', ...what }) });
   const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, secrets: () => secretValues(), reasoningOf: reasoningLookup(pricing), paramsOf: (m) => pricing.cache.byId.get(m)?.params || null, resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m), onGuarded, prepareArgs });
+
+  let working = 0;
+  const awake = (work) => async (...p) => {
+    if (!working++) onBusy?.(true);
+    try {
+      return await work(...p);
+    } finally {
+      if (!--working) onBusy?.(false);
+    }
+  };
+  aiRouter.streamChat = awake(aiRouter.streamChat.bind(aiRouter));
 
   const media = new MediaReader({
     router: aiRouter,
@@ -960,11 +985,11 @@ export async function startServer({
     localOnly: () => isLocalOnly(db),
     secrets: secretValues,
     authorize: (p) => aiRouter.authorize(p),
-    mcp: () => mcpManager.forSubscription(),
     fileOf: (id) => (originals.has(id) ? originals._path(id) : ''),
     onChange: () => broadcast({ type: 'subscriptions_updated' }, () => null),
     ...subscriptionOptions,
   });
+  subscriptions.ask = awake(subscriptions.ask.bind(subscriptions));
   const codeRoutes = createCodeRoutes({ db, code, sessions, previews, github, asks: folderAsks, dataDir: db.dataDir, onPreview });
   const specialistRoutes = createSpecialistRoutes({ router: aiRouter, defaultModel: () => agents.defaultFor({ locality: 'any' }), afterUsage });
   const sandboxRoutes = createSandboxRoutes({
@@ -2065,22 +2090,31 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               abortSignal: controller.signal,
               // High enough to be no obstacle: the end of the work, the limits of the user and Stop decide, not a count. Lower
               // when each step is paid and no limit of cost was set.
-              maxTurns: free ? 1000 : folder ? (limits?.modelUsd || isLocalProvider(db.listProviders().find((p) => p.id === parseModelId(chosenModel).providerId)) ? 300 : 100) : undefined,
+              maxTurns: free ? 1e9 : folder ? (limits?.modelUsd || isLocalProvider(db.listProviders().find((p) => p.id === parseModelId(chosenModel).providerId)) ? 300 : 100) : undefined,
               narrate: Boolean(folder),
               added: () => take(inbox.splice(0)),
               // Several readings asked in one breath start together.
               ...(agent ? {} : { toolLimits: { together: true } }),
               strict: oneByOne ? { folder: folder.path, map: folder.brief.slice(folder.brief.indexOf('\n\n') + 2), native: regime.native } : null,
               maxSearches: agent ? agent.max_searches : free ? FREE_SEARCHES : undefined,
-              maxBrowser: free && [0, 30].includes(Number(db.getSetting('browser', {})?.maxActions) || 0) ? 200 : 0,
+              maxBrowser: free && [0, 30].includes(Number(db.getSetting('browser', {})?.maxActions) || 0) ? 1e9 : 0,
               maxCostUsd: limits?.modelUsd ? Math.max(1e-9, limits.modelUsd - db.conversationCostUsd(conv.id)) : 0,
               unavailable,
               wanted: wantedFiles(userMsg.content, attachedNames([...conv.messages, userMsg])),
               onCheckpoint: temporary ? null : ({ from, working, ...rest }) => turns.save(userMsg.id, conv.id, { state: 'running', sent: working[from - 1]?.content || '', rounds: working.slice(from), snapshot: rest }),
             });
+            /** A tool of OpenLab asked by that program: the same rules and the same work as for any other model. */
+            const ownTool = async (name, args, signal) => {
+              const no = (why) => Object.assign(new Error(why), { toolOutput: { error: why, denied: true } });
+              if (carriesSecret(args, secretValues())) throw no(tr('Cet appel contient une clé ou un mot de passe de l’utilisateur.', 'This call holds a key or a password of the user.'));
+              const ready = await prepareArgs(name, args, { conversationId: conv.id });
+              const auth = await aiRouter.authorize({ callId: `sub:${crypto.randomUUID()}`, name, args: ready, toolDef: tools.find((t) => t.name === name), executionMode: effectiveMode, interactive: true, conversationId: conv.id, abortSignal: signal });
+              if (!auth.allowed) throw no(auth.reason);
+              return executeUnifiedTool(name, ready, { signal, conversationId: conv.id, model: chosenModel, cloud: true, wanted: wantedFiles(userMsg.content, attachedNames([...conv.messages, userMsg])), since: startedAt });
+            };
             // Its own official program, with its own tools: the folder, the mode and the rules stay those of the conversation.
             const askSubscription = () =>
-              subscriptions.ask({ model: chosenModel, level: levelOf(reasoningEffort ?? conv.reasoning_effort), mode: effectiveMode, folder, conversationId: conv.id, messages: [...conv.messages, userMsg], stable, turn: [turn, kindText(body.kind, folder?.access === 'write' ? body.content : '', { free })].filter(Boolean).join('\n\n'), onEvent: sendSSE, signal: controller.signal, keep: !temporary });
+              subscriptions.ask({ model: chosenModel, level: levelOf(reasoningEffort ?? conv.reasoning_effort), mode: effectiveMode, folder, conversationId: conv.id, messages: [...conv.messages, userMsg], stable, turn: [turn, kindText(body.kind, folder?.access === 'write' ? body.content : '', { free })].filter(Boolean).join('\n\n'), onEvent: sendSSE, signal: controller.signal, keep: !temporary, tools, call: ownTool });
             const result = await (bySubscription ? askSubscription() : verify ? askVerified() : ask()).catch(async (err) => {
               if (!err.pictures || shown || controller.signal.aborted) throw err;
               history = await look(true);
@@ -2177,6 +2211,14 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           if (body.content?.trim()) await live.add({ id: body.id, content: body.content.trim().slice(0, 100_000) });
           else live.drop(body.id);
           return sendJson(res, 200, { ok: true });
+        }
+
+        // A tool that takes too long for the user: the answer goes on without it.
+        if (pathname === '/api/chat/skip' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { conversationId: 'string', id: 'string' });
+          if (req.olCaller?.kind !== 'app') throw httpError(403, tr('À faire depuis OpenLab, sur l’ordinateur.', 'To be done in OpenLab, on the computer.'));
+          return sendJson(res, 200, { ok: waits.skip(body.conversationId, body.id) });
         }
 
         // Artifacts

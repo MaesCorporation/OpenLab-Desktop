@@ -30,11 +30,14 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
   computer, its own captures and the plug-ins are free, with or without a folder. What stays refused: passwords and keys,
   erasing or stopping the computer, a file sent to a site, a program run unseen, a payment without a cap. The reason is
   always shown, and told to the model. Harmless commands are no longer taken for a file being sent.
-- **A large model is not held back**: no more 8 steps in Chat, 100 in Code, 5 searches, 30 actions in the browser; what ends
-  a work is its end, Stop or your own limits. It chooses its technique (libraries, 3D, server). DeepSeek no longer stops an
+- **A large model is not held back**: no number of steps, searches or actions in the browser any more, and no time limit on a
+  plug-in, a skill, a command or a program it asks more time for. What ends a work is its end, Stop or your own limits.
+  After five minutes, a line says which tool is working and whether it still answers; one click goes on without that one.
+  The computer does not fall asleep while a model works. It chooses its technique (libraries, 3D, server). DeepSeek no longer stops an
   answer at 8K tokens. Small models keep their guide rails.
-- A web page is read as text, and whole, in several times; a plug-in may work 30 minutes (a picture, a video) and a program of
-  the sandbox 10; 100 files kept for each answer instead of 20.
+- A web page is read as text, and whole, in several times; 100 files kept for each answer instead of 20.
+- **The tools of OpenLab with a subscription**: your plug-ins, skills, browser, sandbox and memory are given to Claude Code and
+  Codex too, from this computer only. Your keys stay in OpenLab, and the rules are the same as for any other model.
 - **Joined files with a subscription**: pictures are seen, and any file can be opened by its own tools.
 - **What is made with a screen is designed**: a direction of its own for each subject, and a look at the result on a wide and
   a narrow screen. The browser of OpenLab opens the application that the conversation itself started.

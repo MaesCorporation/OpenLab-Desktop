@@ -44,7 +44,7 @@ export function codeTools({ access = 'write' } = {}) {
     tool(
       'code_shell',
       tr(`Lancer une commande (${detectShell().name}) dans le dossier : tests, git, paquets… Un shell neuf à chaque fois. \`background\` pour un serveur.`, `Run a command (${detectShell().name}) in the folder: tests, git, packages… A new shell each time. \`background\` for a server.`),
-      { command: str(tr('Commande', 'Command')), cwd: str(tr('Sous-dossier', 'Subfolder')), seconds: int(tr('Durée au plus (120)', 'Time limit (120)')), background: { type: 'boolean', description: tr('Laisser tourner', 'Leave it running') } },
+      { command: str(tr('Commande', 'Command')), cwd: str(tr('Sous-dossier', 'Subfolder')), seconds: int(tr('Durée au plus (120 sans rien dire). Aucun maximum : 10800 pour 3 h', 'Time limit (120 when not said). No maximum: 10800 for 3 h')), background: { type: 'boolean', description: tr('Laisser tourner', 'Leave it running') } },
       ['command']
     ),
   ];
@@ -403,7 +403,7 @@ export class CodeTools {
   async shell({ command, cwd, seconds, background }, { root, owner, signal, onOutput }) {
     const folder = cwd ? resolveInside(root, String(cwd)) : root;
     if (background) return this.start(command, folder, owner);
-    const limit = Math.min(1800, Math.max(1, Number(seconds) || 120));
+    const limit = Math.min(2_000_000, Math.max(1, Number(seconds) || 120));
     const r = await runCommand({ command, cwd: folder, timeoutMs: limit * 1000, signal, onData: onOutput });
     const output = this.outputs.bound(r.output.trimEnd(), { owner });
     return {

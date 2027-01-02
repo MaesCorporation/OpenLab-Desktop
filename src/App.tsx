@@ -72,7 +72,7 @@ import { playSound } from './sounds';
 import { comboFromEvent, getShortcuts, setShortcutOverrides, setShortcutSaver } from './shortcuts';
 import { UsageWidget } from './components/UsageWidget';
 import { loadSubscriptions } from './components/Subscriptions';
-import { appStore, DEFAULT_USAGE_DISPLAY, NO_LIMITS, useAppStore, usageDisplayOf } from './store/appStore';
+import { appStore, DEFAULT_USAGE_DISPLAY, type LongWork, NO_LIMITS, NO_LONG_WORK, useAppStore, usageDisplayOf } from './store/appStore';
 
 const EMPTY_REMOTE: RemoteInfo = { enabled: false, ips: [], port: 0, listening: [], tunnelUrl: '', keyStorage: 'os' };
 
@@ -241,6 +241,7 @@ export function App() {
   const [openProjectId, setOpenProjectId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [projectsVersion, setProjectsVersion] = useState(0);
+  const [longWork, setLongWork] = useState<Record<string, LongWork[]>>({});
 
   // One live answer per conversation: a slow model in one conversation never blocks
   // another. `view` identifies the chat screen a stream was started from, so a stream
@@ -440,6 +441,8 @@ export function App() {
             })
           )
           .catch(() => {});
+      } else if (msg.type === 'tool_waits') {
+        setLongWork((prev) => ({ ...prev, [msg.conversationId]: msg.calls }));
       } else if (msg.type === 'api_updated') {
         window.dispatchEvent(new Event('openlab:api'));
       } else if (msg.type === 'import_progress') {
@@ -695,6 +698,8 @@ export function App() {
   /** Messages written while an answer was being given, in the order they were written. */
   type Waiting = { id: string; text: string; files: Attachment[]; skills: string[]; eyes?: string; view: number; convId: string | null; state: 'waiting' | 'next' | 'held' };
   const [waiting, setWaiting] = useState<Waiting[]>([]);
+  const shownLong = (activeConvId && longWork[activeConvId]) || NO_LONG_WORK;
+  useEffect(() => appStore.set({ longWork: shownLong }), [shownLong]);
   const handleSendRef = useRef<(...args: Parameters<typeof handleSend>) => Promise<void>>(async () => {});
   const handleSend = async (text: string, attachments: Attachment[], explicitSkillIds: string[], convIdOverride?: string | null, replace?: Message, eyes?: string) => {
     // Sent just after opening, on a slow computer: the chosen model, and whether the chat is kept, are not known yet.

@@ -575,7 +575,7 @@ async function once({
     take(proc.stdout);
     take(proc.stderr);
     // A server has no end of its own: whoever started it stops it.
-    const timer = serve ? null : setTimeout(() => stop('time'), max.seconds * 1000);
+    const timer = serve || !max.seconds ? null : setTimeout(() => stop('time'), max.seconds * 1000);
     const abort = () => stop('user');
     if (signal?.aborted) abort();
     signal?.addEventListener('abort', abort, { once: true });

@@ -16,6 +16,7 @@ import { carriesSecret, isSecretFile } from '../security/auto.mjs';
 import { isPathInside } from '../security/paths.mjs';
 import { Acp, AUTH_REQUIRED, ownPlaces } from './acp.mjs';
 import { SUBSCRIPTIONS } from './catalog.mjs';
+import { given, ours, OwnTools } from './tools.mjs';
 
 const FRESH = 5 * 60_000;
 const IDLE = 15 * 60_000;
@@ -65,13 +66,14 @@ const OVER = /usage.?limit|quota|rate.?limit|too many requests|credits/i;
 export class Subscriptions {
   /**
    * @param {{db:object, dataDir:string, node:string, authorize:(p:object)=>Promise<{allowed:boolean, reason?:string}>, localOnly?:()=>boolean, secrets?:()=>string[],
-   *   mcp?:()=>object[], onChange?:()=>void, fetchImpl?:typeof fetch, list?:object[], download?:object, temp?:()=>string[], fileOf?:(id:string)=>string}} p `temp`: where the system keeps its temporary files; `fileOf`: a joined file as it was given, '' when it was not kept
+   *   onChange?:()=>void, fetchImpl?:typeof fetch, list?:object[], download?:object, temp?:()=>string[], fileOf?:(id:string)=>string}} p `temp`: where the system keeps its temporary files; `fileOf`: a joined file as it was given, '' when it was not kept
    */
-  constructor({ db, dataDir, node, authorize, localOnly = () => false, secrets = () => [], mcp = () => [], onChange = () => {}, fetchImpl = (...a) => fetch(...a), list = SUBSCRIPTIONS, download = {}, temp = tempFolders, fileOf = () => '' }) {
-    Object.assign(this, { db, node, authorize, localOnly, secrets, mcp, onChange, fetchImpl, list, download, temp, fileOf, dataDir });
+  constructor({ db, dataDir, node, authorize, localOnly = () => false, secrets = () => [], onChange = () => {}, fetchImpl = (...a) => fetch(...a), list = SUBSCRIPTIONS, download = {}, temp = tempFolders, fileOf = () => '' }) {
+    Object.assign(this, { db, node, authorize, localOnly, secrets, onChange, fetchImpl, list, download, temp, fileOf, dataDir });
     this.dir = path.join(dataDir, 'subscriptions');
     this.states = new Map(); // id -> { state, why, at }
     this.jobs = new Map(); // id -> { abort, received, total, step }
+    this.own = new OwnTools();
     this.open = new Map(); // `${id} ${conversation}` -> { acp, session, … }
   }
 
@@ -314,6 +316,8 @@ export class Subscriptions {
       return no();
     };
     const known = { ...o.calls?.get(toolCall.toolCallId), ...Object.fromEntries(Object.entries(toolCall).filter(([, v]) => v !== undefined && v !== null)) };
+    // One of ours: its own rules are applied when it is called, with what it really does.
+    if (ours(known) && pick('allow_once')) return { outcome: { outcome: 'selected', optionId: pick('allow_once') } };
     const { name, args } = asTool(known);
     const { folder, mode, conversationId, signal } = o.rules;
     const reads = READS.has(name);
@@ -339,21 +343,30 @@ export class Subscriptions {
     return auth.allowed && yes ? { outcome: { outcome: 'selected', optionId: yes } } : no();
   }
 
-  async _session(s, { conversationId, cwd, mode, folder }) {
+  async _session(s, { conversationId, cwd, tools, call }) {
     const key = `${s.id} ${conversationId}`;
     const kept = this.db.getConversation(conversationId)?.settings?.acp?.[s.id] || null;
     let o = this.open.get(key);
-    if (o && (o.acp.closed || o.cwd !== cwd)) {
+    const offered = tools.map((t) => t.name).sort().join();
+    // It reads the list of the tools once: with others, it starts again, in the same session.
+    if (o && (o.acp.closed || o.cwd !== cwd || o.offered !== offered)) {
+      clearTimeout(o.idle);
       o.acp.close();
+      o.shut?.();
       this.open.delete(key);
       o = null;
     }
-    if (o) return o;
+    if (o) return Object.assign(o.offer, { tools, call }), o;
     o = this._spawn(s, cwd);
-    Object.assign(o, { cwd, key, last: '', texts: [], why: new Map() });
+    Object.assign(o, { cwd, key, offered, offer: { tools, call }, last: '', texts: [], why: new Map() });
     try {
       await o.acp.start();
-      const mcpServers = mode === 'Plan' || folder?.access === 'read' ? [] : this.mcp().filter((m) => m.type !== 'http' || o.acp.can.mcpCapabilities?.http);
+      const mcpServers = [];
+      if (tools.length && o.acp.can.mcpCapabilities?.http) {
+        const { server, close } = await this.own.open(o.offer);
+        mcpServers.push(server);
+        o.shut = close;
+      }
       const again = kept?.cwd === cwd && (o.acp.can.sessionCapabilities?.resume ? 'session/resume' : o.acp.can.loadSession ? 'session/load' : '');
       o.servers = mcpServers;
       const old = again && (await o.acp.request(again, { sessionId: kept.session, cwd, mcpServers }, { timeout: 60_000 }).catch((e) => (e.code === AUTH_REQUIRED ? Promise.reject(e) : null)));
@@ -364,6 +377,7 @@ export class Subscriptions {
       }
     } catch (e) {
       o.acp.close();
+      o.shut?.();
       throw e;
     }
     this.open.set(key, o);
@@ -393,9 +407,11 @@ export class Subscriptions {
   /**
    * One question. Same answer as a model of the router (ai/router.mjs), so that everything after it is the same.
    * @param {{model:string, level?:string, mode:string, folder?:object|null, conversationId:string, messages:{id:string, role:string, content:string}[],
-   *   stable?:string, turn?:string, onEvent?:(ev:object)=>void, signal:AbortSignal, keep?:boolean}} p `messages`: the last one is the question
+   *   stable?:string, turn?:string, onEvent?:(ev:object)=>void, signal:AbortSignal, keep?:boolean,
+   *   tools?:object[], call?:(name:string, args:object, signal:AbortSignal)=>Promise<object>}} p `messages`: the last one is the question;
+   *   `tools`, `call`: those of OpenLab, which checks and does what is asked
    */
-  async ask({ model, level = '', mode, folder = null, conversationId, messages, stable = '', turn = '', onEvent = () => {}, signal, keep = true }) {
+  async ask({ model, level = '', mode, folder = null, conversationId, messages, stable = '', turn = '', onEvent = () => {}, signal, keep = true, tools = [], call = null }) {
     const [id, ...rest] = model.split(':');
     const s = this._spec(id);
     if (this.localOnly()) throw fail(403, tr('Mode local uniquement.', 'Local-only mode.'));
@@ -416,7 +432,7 @@ export class Subscriptions {
     let first = null;
     let context = null;
     try {
-      o = await this._session(s, { conversationId, cwd, mode, folder });
+      o = await this._session(s, { conversationId, cwd, tools: given(tools), call: call && ((name, args, gone) => call(name, args, AbortSignal.any([signal, gone]))) });
       clearTimeout(o.idle);
       // Another model answered in between, or a message was written again: told, or started over.
       let at = messages.findIndex((m) => m.id === o.last);
@@ -464,6 +480,7 @@ export class Subscriptions {
         else if (kind === 'tool_call' || kind === 'tool_call_update') {
           const whole = { ...seen.get(u.toolCallId), ...Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined && v !== null)) };
           seen.set(u.toolCallId, whole);
+          if (whole.rawInput?.run_in_background) o.background = true;
           let call = executed.find((c) => c.id === u.toolCallId);
           if (!call) {
             call = { id: u.toolCallId, ...asTool(whole, folder), output: '', isError: false, ms: 0, at: Date.now() };
@@ -493,6 +510,7 @@ export class Subscriptions {
         clearTimeout(stopping);
         o.live = null;
         o.rules = null;
+        o.offer.call = null;
       }
       for (const call of executed) if (!call.over) finish(call, { output: tr('Interrompu.', 'Interrupted.'), isError: true });
       if (signal.aborted) throw Object.assign(new Error('AbortError'), { name: 'AbortError' });
@@ -542,8 +560,12 @@ export class Subscriptions {
       }
       throw e;
     } finally {
-      if (o && !o.acp.closed) o.idle = setTimeout(() => (o.acp.close(), this.open.delete(o.key)), IDLE).unref();
-      if (!keep && o) o.acp.close();
+      // What it left running (a server, a long build) lives as long as the conversation.
+      if (o && !o.acp.closed && !o.background) o.idle = setTimeout(() => (o.acp.close(), o.shut?.(), this.open.delete(o.key)), IDLE).unref();
+      if (!keep && o) {
+        o.acp.close();
+        o.shut?.();
+      }
       if (!keep) fs.rmSync(this._joined(conversationId), { recursive: true, force: true });
     }
   }
@@ -553,6 +575,7 @@ export class Subscriptions {
     for (const [k, o] of this.open) {
       if (!k.endsWith(` ${conversationId}`)) continue;
       o.acp.close();
+      o.shut?.();
       this.open.delete(k);
     }
     fs.rmSync(this._joined(conversationId), { recursive: true, force: true });
@@ -562,6 +585,7 @@ export class Subscriptions {
     for (const j of this.jobs.values()) j.abort.abort();
     for (const o of this.open.values()) o.acp.close();
     this.open.clear();
+    this.own.close();
   }
 }
 
@@ -572,7 +596,9 @@ const redactable = (v) => text(typeof v === 'string' ? v : JSON.stringify(v ?? '
 const inFolder = (p, folder) => (folder && path.isAbsolute(p) && isPathInside(folder.path, p) ? path.relative(folder.path, p).split(path.sep).join('/') : p);
 
 /** Its action, by the name of ours that does the same: the same rules, and the same words in the trace. */
-export function asTool({ kind, title = '', rawInput, locations = [], content = [] }, folder = null) {
+export function asTool({ kind, title = '', rawInput, locations = [], content = [], _meta }, folder = null) {
+  const own = ours({ title, rawInput, _meta });
+  if (own) return own;
   const file = inFolder(String(content.find((c) => c.type === 'diff')?.path || locations[0]?.path || ''), folder);
   const command = Array.isArray(rawInput?.command) ? rawInput.command.join(' ') : rawInput?.command || rawInput?.cmd || title;
   if (kind === 'execute' || (!['edit', 'move', 'delete', 'read', 'search', 'fetch'].includes(kind) && typeof rawInput?.command === 'string')) return { name: 'code_shell', args: { command: text(command, 4000), ...(typeof rawInput?.cwd === 'string' && rawInput.cwd ? { cwd: rawInput.cwd } : {}) } };

@@ -3,6 +3,7 @@ const {
   BrowserWindow,
   ipcMain,
   dialog,
+  powerSaveBlocker,
   utilityProcess,
   safeStorage,
   systemPreferences,
@@ -150,6 +151,16 @@ async function loadDataKey(dataDir) {
   return { hex, protection: 'weak' };
 }
 
+/** A long work is not stopped by the sleep of the computer. The screen can go off. */
+let awake = null;
+function stayAwake(busy) {
+  if (busy && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension');
+  if (!busy && awake !== null) {
+    powerSaveBlocker.stop(awake);
+    awake = null;
+  }
+}
+
 /** Starts the backend inside Electron's own runtime: no system Node.js required. */
 async function startBackend() {
   const dataDir = getDataDir();
@@ -171,6 +182,7 @@ async function startBackend() {
         desktop.refreshTray();
       }
       if (msg.type === 'notification') showNotification(msg.notification);
+      if (msg.type === 'busy') stayAwake(msg.busy);
       if (msg.type === 'preview') frames.addPreview(String(msg.url));
       if (msg.type === 'browser-need-result') {
         engineAsks.get(msg.id)?.(msg.value ?? null);
@@ -205,6 +217,7 @@ async function startBackend() {
 
     backend.on('exit', (code) => {
       backend = null;
+      stayAwake(false);
       if (!settled) {
         settled = true;
         reject(new Error(`Le backend s'est arrêté au démarrage (code ${code}).`));

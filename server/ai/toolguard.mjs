@@ -9,8 +9,8 @@ import { tr } from '../i18n.mjs';
 
 export const SEARCH_TOOL = 'connector_web_search';
 export const DEFAULT_SEARCHES = 5;
-/** For a large model, which knows when to stop: no obstacle to a long work, only an end to a loop. */
-export const FREE_SEARCHES = 100;
+/** For a large model: as many as it needs. */
+export const FREE_SEARCHES = 1e9;
 
 /** Words that do not change what a query looks for. */
 const EMPTY_WORDS = new Set(
@@ -64,9 +64,8 @@ function checkSearch(args, executed, maxSearches) {
   const outcomes = past.map(searchOutcome).filter((o) => !o.denied);
   const last = outcomes.at(-1);
   if (last?.status === 'error' && PERMANENT.has(last.code)) return { kind: 'stopped', output: forBoth('stopped', args.query, `${tr('La recherche ne marche pas en ce moment', 'Search does not work right now')} : ${last.message}`) };
-  const misses = maxSearches >= FREE_SEARCHES ? 6 : 2;
-  if (outcomes.length >= misses && outcomes.slice(-misses).every((o) => o.status !== 'ok'))
-    return { kind: 'stopped', output: forBoth('stopped', args.query, tr(`${misses === 2 ? 'Deux' : misses} recherches de suite sans résultat avec ${engineName(last.engine)}.`, `${misses === 2 ? 'Two' : misses} searches in a row without a result with ${engineName(last.engine)}.`)) };
+  if (maxSearches < FREE_SEARCHES && outcomes.length >= 2 && outcomes.slice(-2).every((o) => o.status !== 'ok'))
+    return { kind: 'stopped', output: forBoth('stopped', args.query, tr(`Deux recherches de suite sans résultat avec ${engineName(last.engine)}.`, `Two searches in a row without a result with ${engineName(last.engine)}.`)) };
   if (past.length >= maxSearches) return { kind: 'limit', output: forBoth('limit', args.query, tr(`Limite de ${maxSearches} recherches atteinte pour cette réponse.`, `Limit of ${maxSearches} searches reached for this answer.`)) };
   return null;
 }

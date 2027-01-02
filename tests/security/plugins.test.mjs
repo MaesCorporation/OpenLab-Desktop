@@ -87,7 +87,7 @@ describe('plugin manifest', () => {
     expect(pluginFrameCsp('http://127.0.0.1:1', validateManifest(exampleManifest), 'N')).toContain("connect-src 'none'");
   });
 
-  it('bridge refuses calls when no app window is connected, and times out', async () => {
+  it('bridge refuses calls when no app window is connected, waits for a long work, and stops when asked', async () => {
     const none = new PluginBridge(() => 0);
     await expect(none.call('word-tools', 'count_words', {})).rejects.toThrow(/fenêtre OpenLab/);
     const sent = [];
@@ -96,7 +96,11 @@ describe('plugin manifest', () => {
     expect(b.resolve('unknown', { ok: true })).toBe(false);
     expect(b.resolve(sent[0].callId, { ok: true, result: { words: 2 } })).toBe(true);
     await expect(pending).resolves.toBe('{"words":2}');
-    await expect(b.call('x', 'y', {}, 20)).rejects.toThrow(/pas répondu/);
+    const stop = new AbortController();
+    const long = b.call('x', 'y', {}, { signal: stop.signal });
+    stop.abort();
+    await expect(long).rejects.toThrow();
+    expect(b.resolve(sent[1].callId, { ok: true })).toBe(false);
   });
 });
 

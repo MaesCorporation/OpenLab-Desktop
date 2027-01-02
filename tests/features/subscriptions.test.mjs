@@ -8,7 +8,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { pairDevice, until } from '../proactive/helpers.mjs';
 import { appHeaders, rawRequest, startTestServer, tempDir } from '../security/helpers.mjs';
-import { onComputer, SUBSCRIPTIONS } from '../../server/subscriptions/catalog.mjs';
+import { onComputer, SUBSCRIPTIONS, UNHURRIED } from '../../server/subscriptions/catalog.mjs';
 import { modelsOf, quotaOf } from '../../server/subscriptions/service.mjs';
 
 const AGENT = path.resolve('tests/features/fake-acp-agent.mjs');
@@ -94,6 +94,38 @@ describe('nothing holds back what it can make', () => {
     expect(fs.readdirSync(temp)).toHaveLength(1);
     await call('DELETE', `/api/conversations/${r.id}`);
     expect(fs.readdirSync(temp)).toEqual([]);
+  });
+});
+
+describe('the tools of OpenLab are its own too', () => {
+  it('calls them in Auto without any question, sees the plug-ins, and keeps its own files and commands', async () => {
+    await connect();
+    const r = await send('outil tracked_item_create {"title":"Le design"}', { executionMode: 'Auto' });
+    expect(r.error).toBeUndefined();
+    expect(r.answer.content).toMatch(/^Fait : /);
+    expect(r.answer.tool_calls.map((t) => [t.name, Boolean(t.isError)])).toEqual([['tracked_item_create', false]]);
+    expect(r.events.some((e) => /approval/.test(e.type))).toBe(false);
+    const { tools, url } = log().find((l) => l.tools);
+    expect(tools).toEqual(expect.arrayContaining(['sandbox_run', 'tracked_item_create']));
+    expect(tools.filter((t) => /^(?:code_(?!github_)|connector_(?:fs_|shell_exec|web_search|http_fetch))/.test(t))).toEqual([]);
+    // Over: the address serves no more, until the next question. Another address never did.
+    const ask = async (u) => (await fetch(u, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'tracked_item_create', arguments: { title: 'x' } } }) })).text().catch(() => '');
+    expect(await ask(url)).toContain('terminée');
+    expect((await fetch(`${url}x`, { method: 'POST', body: '{}' })).status).toBe(404);
+    expect((await fetch(url, { method: 'POST', body: '{}', headers: { Origin: 'https://ailleurs.exemple' } })).status).toBe(404);
+  });
+
+  it('the rules are the same as for any other model: nothing is changed in Plan, a tool set to never stays so', async () => {
+    await connect();
+    expect((await send('outil tracked_item_create {"title":"x"}', { executionMode: 'Plan' })).answer.content).toMatch(/^Erreur : .*denied/s);
+    await call('POST', '/api/settings/toolPermissions', { value: { tracked_item_create: 'deny' } });
+    expect((await send('outil tracked_item_create {"title":"x"}', { executionMode: 'Auto' })).answer.content).toMatch(/^Erreur : /);
+  });
+
+  it('Claude Code waits for a long work: its own limits are lifted by its own settings', () => {
+    for (const k of ['BASH_MAX_TIMEOUT_MS', 'MCP_TOOL_TIMEOUT']) expect(Number(UNHURRIED[k])).toBeGreaterThan(20 * 86_400_000);
+    // More than a timer can hold would end at once.
+    for (const v of Object.values(UNHURRIED)) expect(Number(v)).toBeLessThan(2 ** 31);
   });
 });
 

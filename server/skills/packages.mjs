@@ -22,7 +22,6 @@ import { originKey, parseSource, readClawHub, readFolder, readGitHub, readSpace,
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const PREVIEW_MS = 30 * 60_000;
-const RUN_MS = 120_000;
 /** Shown in the preview: longer files are cut, and said to be. */
 const SHOWN = 200_000;
 /** Names that change how programs start: never given to a script, whatever the skill asks. */
@@ -632,7 +631,6 @@ function launch(program, args, { cwd, env, signal }) {
     const proc = spawn(program, args, { cwd, env, windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     let stdout = '';
     let stderr = '';
-    let timedOut = false;
     const stop = () => {
       if (process.platform === 'win32') spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { windowsHide: true }).on('error', () => proc.kill());
       else
@@ -642,23 +640,18 @@ function launch(program, args, { cwd, env, signal }) {
           proc.kill('SIGKILL');
         }
     };
-    const timer = setTimeout(() => {
-      timedOut = true;
-      stop();
-    }, RUN_MS);
+    // As long as it needs: Stop ends it.
     signal?.addEventListener('abort', stop, { once: true });
     proc.stdout.setEncoding('utf-8');
     proc.stderr.setEncoding('utf-8');
     proc.stdout.on('data', (d) => stdout.length < 100_000 && (stdout += d));
     proc.stderr.on('data', (d) => stderr.length < 20_000 && (stderr += d));
     proc.on('error', (err) => {
-      clearTimeout(timer);
       reject(err);
     });
     proc.on('close', (code) => {
-      clearTimeout(timer);
       signal?.removeEventListener('abort', stop);
-      resolve({ exitCode: code ?? 1, stdout: stdout.slice(0, 60_000), stderr: stderr.slice(0, 10_000), ...(timedOut ? { timedOut } : {}) });
+      resolve({ exitCode: code ?? 1, stdout: stdout.slice(0, 60_000), stderr: stderr.slice(0, 10_000) });
     });
   });
 }

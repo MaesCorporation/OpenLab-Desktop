@@ -82,6 +82,18 @@ function codexIn(dir) {
 }
 
 /**
+ * Claude Code gives up on a command after 10 minutes, and on a plug-in that says nothing after 1 to 5. The user has Stop:
+ * a long work is waited for. Its own settings (code.claude.com/docs/en/env-vars), 23 days for those that want a number.
+ */
+export const UNHURRIED = {
+  BASH_MAX_TIMEOUT_MS: '2000000000',
+  MCP_TOOL_TIMEOUT: '2000000000',
+  CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: '0',
+  CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: '0',
+  CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION: '1000000',
+};
+
+/**
  * `files`: what is downloaded, with its print; `run`: how it is started, once there; `signed`: is a subscription signed in
  * (the exit code, and the word that tells it from a key; `mute`: it said nothing that can be read); `auth`: its sign-in in the browser, by its name in the protocol;
  * `theirs`: the program must be the one of the user, already signed in by them; `missing` and `signIn` say what to do, with
@@ -117,7 +129,7 @@ export const SUBSCRIPTIONS = [
     run: (dir, node) => {
       const adapter = path.join(dir, 'node_modules', '@agentclientprotocol', 'claude-agent-acp', 'dist', 'index.js');
       const claude = onComputer('claude');
-      return claude && CLAUDE_FILES.every((f) => fs.existsSync(path.join(dir, f.to))) ? { command: [node, adapter], env: { CLAUDE_CODE_EXECUTABLE: claude }, status: [claude, 'auth', 'status'] } : null;
+      return claude && CLAUDE_FILES.every((f) => fs.existsSync(path.join(dir, f.to))) ? { command: [node, adapter], env: { CLAUDE_CODE_EXECUTABLE: claude, ...UNHURRIED }, status: [claude, 'auth', 'status'] } : null;
     },
     signed: ({ output }) => {
       let a;

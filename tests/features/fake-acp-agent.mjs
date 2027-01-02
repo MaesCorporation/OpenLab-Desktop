@@ -26,6 +26,7 @@ let asked = 0;
 const replies = new Map();
 const cancelled = new Set();
 const steered = new Map();
+const mcp = new Map();
 const update = (sessionId, u) => send({ method: 'session/update', params: { sessionId, update: u } });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -59,6 +60,21 @@ async function prompt(id, { sessionId, prompt: parts }) {
     }
     cancelled.delete(sessionId);
     return done({ stopReason: 'cancelled' });
+  }
+  if (q.startsWith('outil ')) {
+    const [, name, args] = /^outil (\S+) (.+)$/.exec(q);
+    const toolCall = { toolCallId: `o${++asked}`, title: `mcp__openlab__${name}`, kind: 'other', rawInput: JSON.parse(args), _meta: { claudeCode: { toolName: `mcp__openlab__${name}` } } };
+    update(sessionId, { sessionUpdate: 'tool_call', status: 'pending', ...toolCall });
+    const rid = `r${asked}`;
+    const answer = await new Promise((r) => (replies.set(rid, r), send({ id: rid, method: 'session/request_permission', params: { sessionId, toolCall, options: [{ optionId: 'oui', name: 'Allow', kind: 'allow_once' }, { optionId: 'non', name: 'Reject', kind: 'reject_once' }] } })));
+    if (answer.outcome?.optionId !== 'oui') return say('Refusé.'), done();
+    const url = mcp.get(sessionId);
+    const ask = async (method, params) => JSON.parse((await (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).text()).split('\n').filter((l) => l && !l.startsWith(':')).at(-1).replace(/^data: /, '')).result;
+    log({ tools: (await ask('tools/list')).tools.map((t) => t.name), url });
+    const out = await ask('tools/call', { name, arguments: JSON.parse(args) });
+    update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: toolCall.toolCallId, status: out.isError ? 'failed' : 'completed', content: out.content.map((content) => ({ type: 'content', content })) });
+    say(`${out.isError ? 'Erreur' : 'Fait'} : ${out.content[0].text}`);
+    return done();
   }
   if (/plante/.test(q)) process.exit(3);
   update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Je regarde.\n' } });
@@ -97,8 +113,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (m.method) log({ method: m.method, params: m.params });
   if (!m.method) return replies.get(m.id)?.(m.result || {});
   const p = m.params || {};
-  const ok = (result) => send({ id: m.id, result });
-  if (m.method === 'initialize') return ok({ protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { resume: {}, close: {} } }, _meta: { steering: { supported: !fs.existsSync(file('sourd')) } }, authMethods: [{ id: 'api-key', name: 'API Key' }, { id: 'navigateur', name: 'Abonnement' }] });
+  const ok = (result) => {
+    if (/^session\/(new|resume)$/.test(m.method) && p.mcpServers?.[0]) mcp.set(result.sessionId || p.sessionId, p.mcpServers[0].url);
+    send({ id: m.id, result });
+  };
+  if (m.method === 'initialize') return ok({ protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, mcpCapabilities: { http: true }, sessionCapabilities: { resume: {}, close: {} } }, _meta: { steering: { supported: !fs.existsSync(file('sourd')) } }, authMethods: [{ id: 'api-key', name: 'API Key' }, { id: 'navigateur', name: 'Abonnement' }] });
   if (m.method === 'authenticate') {
     if (fs.existsSync(file('refuse'))) return send({ id: m.id, error: { code: -32603, message: 'Login cancelled' } });
     fs.writeFileSync(file('signed'), 'ChatGPT');

@@ -10,13 +10,12 @@ import { isPrivateHostUrl } from '../security/netguard.mjs';
 import { filesIn, freshIn } from '../files/folder.mjs';
 import { forgetContainer, runBoxed } from '../sandbox/platform.mjs';
 import { cleanHost, looksPrivate } from '../sandbox/proxy.mjs';
+import { NO_HURRY } from '../ai/patience.mjs';
 import { HUGGING_FACE, knownFor, knownTool } from './huggingface.mjs';
 import { checkFolder, commandHash, plainEnv, plan, readBox, wantedFolders } from './boxed.mjs';
 
 const RPC_TIMEOUT_MS = 15_000;
 const CALL_TIMEOUT_MS = 60_000;
-/** Making a picture or a video takes minutes. Stop ends the wait. */
-const WORK_TIMEOUT_MS = 30 * 60_000;
 /** The first start of a server may fetch its packages. */
 const FIRST_TIMEOUT_MS = 90_000;
 const BOX_LIMITS = { memoryMb: 2048, processes: 48, cpu: 60, diskMb: 1024 };
@@ -156,16 +155,6 @@ export class MCPManager {
   /** Values that must never show up in a log, a step or a notification. */
   secretValues() {
     return this._rows().flatMap((s) => [...Object.values(s.env), ...Object.values(s.headers)]);
-  }
-
-  /**
-   * For the official program of a subscription: the servers on the Internet that need no key. Those of this computer run
-   * in a box of OpenLab, which another program would not put around them, and a key given to OpenLab stays here.
-   */
-  forSubscription() {
-    return this._rows()
-      .filter((s) => s.enabled && s.url && (s.transport || 'stdio') !== 'stdio' && !Object.keys(s.headers).length && this.processes.get(s.id)?.status === 'running')
-      .map((s) => ({ type: 'http', name: s.name, url: s.url, headers: [] }));
   }
 
   /** The server behind a tool name, running or not. */
@@ -608,10 +597,13 @@ export class MCPManager {
   _rpcStdio(runtime, method, params, timeoutMs = RPC_TIMEOUT_MS) {
     return new Promise((resolve, reject) => {
       const id = runtime.nextId++;
-      const timer = setTimeout(() => {
-        runtime.pending.delete(id);
-        reject(Object.assign(new Error(`Timeout MCP (${method})`), { unreachable: true }));
-      }, timeoutMs);
+      // 0: a work lasts as long as it needs, Stop ends the wait.
+      const timer = timeoutMs
+        ? setTimeout(() => {
+            runtime.pending.delete(id);
+            reject(Object.assign(new Error(`Timeout MCP (${method})`), { unreachable: true }));
+          }, timeoutMs)
+        : null;
 
       runtime.pending.set(id, {
         resolve: (val) => {
@@ -663,7 +655,8 @@ export class MCPManager {
         ...(server.headers || {}),
       },
       body: JSON.stringify(message),
-      signal: AbortSignal.any([runtime.abort.signal, AbortSignal.timeout(timeoutMs)]),
+      ...(timeoutMs ? {} : NO_HURRY),
+      signal: timeoutMs ? AbortSignal.any([runtime.abort.signal, AbortSignal.timeout(timeoutMs)]) : runtime.abort.signal,
     });
     const session = res.headers.get('mcp-session-id');
     if (session) known.session = session;
@@ -710,6 +703,16 @@ export class MCPManager {
     return tools;
   }
 
+  /** Does the server of this tool still answer, while it works? null: not one of ours. */
+  async alive(fullToolName) {
+    const rt = [...this.processes.values()].find((r) => r.status === 'running' && fullToolName.startsWith(`mcp__${r.server.name.replace(/[^a-zA-Z0-9_]/g, '_')}__`));
+    if (!rt) return null;
+    return this._rpc(rt, 'ping', {}, RPC_TIMEOUT_MS).then(
+      () => true,
+      (err) => !err.unreachable
+    );
+  }
+
   /** @param {(f:{name:string, file:string}) => void} [onFile] each file the server wrote in its box meanwhile */
   async callTool(fullToolName, args, onFile = () => {}, { signal } = {}) {
     for (const [, rt] of this.processes) {
@@ -722,7 +725,7 @@ export class MCPManager {
         const before = filesIn(work);
         const known = knownFor(rt.server, rawName);
         rt.working = (rt.working || 0) + 1;
-        const asked = this._rpc(rt, 'tools/call', { name: rawName, arguments: known?.ask ? known.ask(args) : args }, known ? CALL_TIMEOUT_MS : WORK_TIMEOUT_MS);
+        const asked = this._rpc(rt, 'tools/call', { name: rawName, arguments: known?.ask ? known.ask(args) : args }, known ? CALL_TIMEOUT_MS : 0);
         const out = await stoppable(asked, signal).finally(() => rt.working--).catch((e) => {
           if (!known?.rescue || rt.status !== 'running' || !(e.down || e.unreachable)) throw e;
           this._appendLog(rt.id, 'error', e.message);
