@@ -652,7 +652,7 @@ export async function startServer({
   };
   const favicons = new Favicons(db.dataDir);
   const sessions = new Sessions(db.dataDir);
-  const previews = new Previews();
+  const previews = new Previews({ get: () => db.getSetting('previewPorts', {}) || {}, set: (v) => db.setSetting('previewPorts', v) });
   /** Folders asked for, and the answer each conversation waits for. */
   const folderAsks = new Map();
   const code = new CodeTools({ outputs: new Outputs(db.dataDir) });

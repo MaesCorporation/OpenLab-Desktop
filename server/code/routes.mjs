@@ -6,7 +6,7 @@ import { tr } from '../i18n.mjs';
 import { resolveInside } from '../security/paths.mjs';
 import { testCommandOf } from './brief.mjs';
 import { cleanFolder, refusedFolder } from './folders.mjs';
-import { titleOf } from './preview.mjs';
+import { pageOf, titleOf } from './preview.mjs';
 import { gitDo, gitState } from './session.mjs';
 import { testsIn } from './testresult.mjs';
 import { walk } from './tools.mjs';
@@ -52,9 +52,15 @@ export function createCodeRoutes({ db, code, sessions, previews, github, asks, d
     if (what !== 'session' || !id) return null;
     const folder = folderOf(id);
     const there = fs.existsSync(folder.path);
-    if (!action && method === 'GET') {
+    const pageUrl = async () => {
       const url = code.running(id).findLast((j) => j.url)?.url || (there ? await previews.open(folder.path) : '');
       if (url) onPreview?.(url);
+      return url;
+    };
+    // The application alone, for the Library.
+    if (action === 'page' && method === 'GET') return { url: await pageUrl() };
+    if (!action && method === 'GET') {
+      const url = await pageUrl();
       return { folder: { path: folder.path, name: path.basename(folder.path), access: folder.access, there }, url, git: await gitState(folder.path), testCommand: there ? testCommandOf(folder.path) : '', running: code.running(id).map(({ command, url: at }) => ({ command, url: at })), ...(await sessions.changes(id)) };
     }
     if (action === 'diff' && method === 'GET') return { diff: await sessions.diff(id, query.get('path') || '') };
@@ -99,10 +105,18 @@ async function madeIn({ db, sessions }) {
   for (const [folder, c] of last) {
     // A folder that cannot be read now never hides the others.
     const files = (await sessions.changes(c.id).catch(() => null))?.files.filter((f) => f.status !== 'deleted').length;
-    if (files) made.push({ conversation_id: c.id, title: titleOf(folder) || path.basename(folder), name: path.basename(folder), path: folder, files, updated_at: c.updated_at });
+    if (files) made.push({ conversation_id: c.id, title: titleOf(folder) || path.basename(folder), name: path.basename(folder), path: folder, page: Boolean(pageAt(folder)), files, updated_at: c.updated_at });
   }
   return made;
 }
+
+const pageAt = (folder) => {
+  try {
+    return pageOf(folder);
+  } catch {
+    return '';
+  }
+};
 
 function* take(it, n) {
   for (const x of it) {

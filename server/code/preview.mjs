@@ -32,7 +32,12 @@ export function titleOf(root) {
 }
 
 export class Previews {
-  constructor() {
+  /**
+   * @param {{get:()=>Record<string, number>, set:(v:Record<string, number>)=>void}} [ports] the port each folder had: an
+   *   application keeps what its user wrote in it by its address, which must be the same after OpenLab was closed
+   */
+  constructor(ports = { get: () => ({}), set: () => {} }) {
+    this.ports = ports;
     this.servers = new Map();
   }
 
@@ -44,7 +49,11 @@ export class Previews {
     let s = this.servers.get(base);
     if (!s) {
       s = http.createServer((req, res) => this._serve(base, req, res));
-      await new Promise((ok, no) => s.once('error', no).listen(0, '127.0.0.1', ok));
+      const listen = (port) => new Promise((ok, no) => s.once('error', no).listen(port, '127.0.0.1', () => (s.off('error', no), ok())));
+      const had = this.ports.get()[base];
+      // Taken by another program this time: any other one, and the old one is tried again next time.
+      await (had ? listen(had).catch(() => listen(0)) : listen(0));
+      if (!had) this.ports.set({ ...this.ports.get(), [base]: s.address().port });
       s.unref();
       this.servers.set(base, s);
     }

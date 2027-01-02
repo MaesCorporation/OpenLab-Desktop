@@ -354,6 +354,8 @@ export interface MadeInFolder {
   title: string;
   name: string;
   path: string;
+  /** It can be opened as it is, without its session. */
+  page: boolean;
   files: number;
   updated_at: string;
 }

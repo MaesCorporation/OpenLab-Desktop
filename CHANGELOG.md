@@ -35,7 +35,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - With a subscription, the sites of a search are shown, its tests count as a check, and nothing it read is said to be made up.
 - **Chat and Code are two places**: each has its home and its own list, and finds again what was open in it. The sessions of
   Code are put together by folder, and a new one starts from it. Projects and the Library stay in both.
-- **Library**: an application or a site made in a folder of the computer is found again there, under the name of its page.
+- **Library**: an application or a site made in a folder of the computer is found again there, under the name of its page,
+  and opens alone, without its folder nor its session. What is written in it is found again after OpenLab was closed.
 - **Advanced settings of an agent**: each part folds and unfolds under its title again, and one button does it for all.
 - **Claude Pro / Max**: on Windows, Claude Code installed by npm or WinGet is found. The button says what is missing: not
   found, too old, does not start, or not signed in, with the command to copy.

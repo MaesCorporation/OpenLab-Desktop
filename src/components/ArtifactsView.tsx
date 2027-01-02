@@ -6,6 +6,7 @@ import { tx } from '../i18n';
 import { plainText } from '../lib/format';
 import { ArtifactFrame } from './ArtifactFrame';
 import { Sure } from './dialog';
+import { MadeApp } from './MadeApp';
 import { btn, EmptyState, field, Screen } from './ui';
 import { FileList } from './files/FileList';
 import { sizeOf } from '../lib/sandbox';
@@ -99,6 +100,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
   }, []);
   // Applications and sites made in folders of this computer: they stay there, and are found again here.
   const [made, setMade] = useState<MadeInFolder[]>([]);
+  const [app, setApp] = useState<MadeInFolder | null>(null);
   useEffect(() => {
     api
       .codeMade()
@@ -205,6 +207,8 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
     />
   );
 
+  if (app) return <MadeApp app={app} onClose={() => setApp(null)} onOpenSession={() => onOpenConversation(app.conversation_id)} />;
+
   return (
     <Screen
       title={tx('Bibliothèque', 'Library')}
@@ -295,16 +299,20 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
           <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {folders.map((m) => (
               <li key={m.path} className="min-w-0">
-                <button onClick={() => onOpenConversation(m.conversation_id)} title={m.path} className="w-full flex items-center gap-3 p-3 text-left rounded-[var(--radius-panel)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)]">
-                  <AppWindow className="w-6 h-6 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.5} aria-hidden="true" />
-                  <span className="min-w-0">
-                    <span className="block text-sm font-medium text-[var(--text-primary)] truncate">{m.title}</span>
-                    <span className="block text-xs text-[var(--text-secondary)] truncate">{tx(`Dossier ${m.name}`, `Folder ${m.name}`)}</span>
-                    <span className="block text-xs text-[var(--text-secondary)] truncate">
-                      {[tx(`${m.files} fichier${m.files > 1 ? 's' : ''}`, `${m.files} file${m.files > 1 ? 's' : ''}`), new Date(m.updated_at).toLocaleDateString(tx('fr-FR', 'en-US'), { day: 'numeric', month: 'short', year: 'numeric' }), projectName(originOf(m.conversation_id).project)].filter(Boolean).join(' · ')}
+                <div className="h-full flex flex-col rounded-[var(--radius-panel)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)]">
+                  <button onClick={() => (m.page ? setApp(m) : onOpenConversation(m.conversation_id))} title={m.page ? tx(`Ouvrir ${m.title}`, `Open ${m.title}`) : tx('Ouvrir la session', 'Open the session')} className="flex-1 w-full flex items-center gap-3 p-3 text-left">
+                    <AppWindow className="w-6 h-6 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.5} aria-hidden="true" />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium text-[var(--text-primary)] truncate">{m.title}</span>
+                      <span className="block text-xs text-[var(--text-secondary)] truncate">
+                        {[m.page ? tx('Application', 'Application') : tx(`${m.files} fichier${m.files > 1 ? 's' : ''}`, `${m.files} file${m.files > 1 ? 's' : ''}`), new Date(m.updated_at).toLocaleDateString(tx('fr-FR', 'en-US'), { day: 'numeric', month: 'short', year: 'numeric' }), projectName(originOf(m.conversation_id).project)].filter(Boolean).join(' · ')}
+                      </span>
                     </span>
-                  </span>
-                </button>
+                  </button>
+                  <button onClick={() => onOpenConversation(m.conversation_id)} title={m.path} data-testid="made-session" className="px-3 py-2 text-left text-xs truncate border-t border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                    {tx(`Modifier dans Code · dossier ${m.name}`, `Change it in Code · folder ${m.name}`)}
+                  </button>
+                </div>
               </li>
             ))}
           </ul>

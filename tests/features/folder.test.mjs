@@ -113,6 +113,26 @@ describe('the page of a folder', () => {
     expect((await rawRequest(new URL(url).origin, { path: '/index.html', headers: { host: 'pirate.fr' } })).status).toBe(403);
     p.close();
   });
+
+  it('has the same address after a restart: an application finds again what was written in it', async () => {
+    const root = real();
+    fs.writeFileSync(path.join(root, 'index.html'), '<h1>Salut</h1>');
+    let kept = {};
+    const ports = { get: () => kept, set: (v) => (kept = v) };
+    const one = new Previews(ports);
+    const url = await one.open(root);
+    one.close();
+    const two = new Previews(ports);
+    expect(await two.open(root)).toBe(url);
+    // Another program took it: shown elsewhere, and its own address is not forgotten.
+    const three = new Previews(ports);
+    const other = await three.open(root);
+    expect(other).not.toBe(url);
+    expect(await (await fetch(other)).text()).toBe('<h1>Salut</h1>');
+    expect(Object.values(kept)).toEqual([Number(new URL(url).port)]);
+    two.close();
+    three.close();
+  });
 });
 
 describe('in a conversation', () => {
@@ -193,7 +213,8 @@ describe('in a conversation', () => {
     // Found again in the Library, under the name its page gives itself; two readings at once do not fight.
     fs.writeFileSync(path.join(s.folder.path, 'index.html'), '<title>Salles &amp; clés</title>\n');
     const made = (await Promise.all([get('/api/code/made'), get(`/api/code/session/${id}`), get('/api/code/made')]))[2].made;
-    expect(made.filter((m) => m.conversation_id === id)).toEqual([expect.objectContaining({ title: 'Salles & clés', name: s.folder.name, path: s.folder.path, files: 1 })]);
+    expect(made.filter((m) => m.conversation_id === id)).toEqual([expect.objectContaining({ title: 'Salles & clés', name: s.folder.name, path: s.folder.path, page: true, files: 1 })]);
+    expect((await get(`/api/code/session/${id}/page`)).url).toBe(s.url);
     await post(`/api/code/session/${id}/restore`, { path: 'index.html' });
     expect((await get(`/api/code/session/${id}`)).files).toEqual([]);
     expect((await get('/api/code/made')).made.some((m) => m.conversation_id === id)).toBe(false);

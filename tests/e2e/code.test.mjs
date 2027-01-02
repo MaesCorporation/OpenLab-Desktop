@@ -108,14 +108,21 @@ describe.skipIf(!binary)('code', () => {
   }, 90_000);
 
   it('what a session made in a folder is found again in the Library, and opens its session', async () => {
-    fs.writeFileSync(path.join(folder, 'index.html'), '<title>Salles du club</title><h1>Salles</h1>');
+    fs.writeFileSync(path.join(folder, 'index.html'), '<title>Salles du club</title><h1>Salles</h1><script>parent.postMessage("salles", "*")</script>');
     await app.mustClick('Bibliothèque');
     const card = () => app.ev("document.querySelector('[data-testid=library-made]')?.innerText || ''");
     await until(async () => (await card()).includes('Salles du club'), 'the site in the Library');
     expect(await card()).toContain(path.basename(folder));
     expect(await app.ev("document.querySelector('[data-testid=artifacts]').innerText")).not.toContain('Rien pour le moment');
     await app.shot2('bibliotheque-code');
-    await app.ev("document.querySelector('[data-testid=library-made] li button').click(); true");
+    // The application alone, which keeps what is written in it; its session is another button.
+    await app.ev("window.shown = []; document.querySelector('[data-testid=library-made] li button').click(); true");
+    await until(() => app.ev("window.shown.includes('salles')"), 'the application');
+    expect(await app.ev("!document.querySelector('[data-testid=code-panel]') && !document.querySelector('textarea') && document.querySelector('[data-testid=made-app] iframe').getBoundingClientRect().height > 400")).toBe(true);
+    await app.shot2('bibliotheque-app');
+    await app.ev("document.querySelector('[data-testid=made-back]').click(); true");
+    await until(async () => (await card()).includes('Salles du club'), 'the Library again');
+    await app.ev("document.querySelector('[data-testid=made-session]').click(); true");
     await until(() => app.ev("document.querySelector('[data-testid=mode-code]').getAttribute('aria-pressed') === 'true' && !!document.querySelector('[data-testid=recents] [aria-current=page]')"), 'its session');
   }, 60_000);
 

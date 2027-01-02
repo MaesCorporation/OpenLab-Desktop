@@ -722,6 +722,7 @@ export const api = {
   subscriptionPlan: (id: string) => request<SubscriptionPlan>(`/api/subscriptions/${id}/plan`),
   subscriptionDo: (id: string, what: 'start' | 'cancel' | 'remove') => post<{ subscriptions: Subscription[] }>(`/api/subscriptions/${id}/${what}`, {}),
   codeMade: () => request<{ made: MadeInFolder[] }>('/api/code/made'),
+  codePage: (id: string) => request<{ url: string }>(`/api/code/session/${id}/page`),
   codeSession: (id: string) => request<CodeSession>(`/api/code/session/${id}`),
   codeDiff: (id: string, path: string) => request<{ diff: DiffView & { binary?: boolean } }>(`/api/code/session/${id}/diff?path=${encodeURIComponent(path)}`),
   codeFiles: (id: string) => request<{ files: string[] }>(`/api/code/session/${id}/files`),
